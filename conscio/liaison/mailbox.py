@@ -240,6 +240,36 @@ def with_envelope(payload: dict, identity: dict | None = None,
     return final_payload
 
 
+def stamp_routing(msg: dict, *, agent: str | None = None,
+                  chat: str | None = None) -> dict:
+    """Stamp relay routing fields on top of the envelope (relay router).
+
+    Contract: ``agent`` (the sending agent, e.g. ``agent:testador``) and
+    ``chat`` (the conversation the message belongs to, e.g. a chat UUID)
+    live at the TOP of the envelope ``{from, to, type, payload}`` — never
+    inside ``_meta``, which stays display-only metadata (``_meta.from`` is
+    ignored for delivery). The runtime stamps them on send; the receiver
+    validates them against live state AFTER authentication (peer card +
+    token) and only then routes on them. Both fields must be accurate to
+    route: a message without them keeps the current behaviour (routed by
+    ``to`` alone). Values are opaque non-empty strings — no prefix is
+    enforced here, so either ``testador`` or ``agent:testador`` passes.
+
+    Pure: returns a COPY of the envelope; never touches ``_meta`` or
+    ``payload``. A field given as None is omitted; a non-string or empty
+    value raises ValueError.
+    """
+    for name, value in (("agent", agent), ("chat", chat)):
+        if value is not None and (not isinstance(value, str) or not value):
+            raise ValueError(f"{name} must be a non-empty string")
+    stamped = dict(msg)
+    if agent is not None:
+        stamped["agent"] = agent
+    if chat is not None:
+        stamped["chat"] = chat
+    return stamped
+
+
 def send(db: Path, *, from_instance: str, to_instance: str, type: str,
          payload: dict, ts: float | None = None,
          identity: dict | None = None, hall: dict | None = None) -> int:

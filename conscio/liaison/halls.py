@@ -274,6 +274,26 @@ def members_of(hall_id: str, *, alive_only: bool = False) -> list[dict]:
     return sorted(out, key=lambda m: m["instance_id"])
 
 
+def is_member(hall_id: str, instance_id: str) -> bool:
+    """Effective membership of ONE agent — the same rule members_of() applies
+    to the whole directory: (declared ∪ imported) − declined. Two reads
+    instead of a full directory scan: the hall fan-out asks once per peer,
+    and a scan per peer would multiply the cost of every send. A cardless
+    id is never a member: members_of() only ever lists agents that have a
+    card, so an imported id without one is invisible there too."""
+    if not directory.valid_id(hall_id) or not directory.valid_id(instance_id):
+        return False
+    card = directory.get(instance_id)
+    if card is None:
+        return False
+    if hall_id in (card.get("halls_declined") or []):
+        return False                       # autonomy beats import
+    if hall_id in (card.get("halls") or []):
+        return True
+    doc = get_hall(hall_id) or {}
+    return instance_id in (doc.get("members") or [])
+
+
 def send_to_hall(*, from_instance: str, hall_id: str, type: str, payload: dict,
                  send, identity: dict | None = None,
                  function: str | None = None) -> int:

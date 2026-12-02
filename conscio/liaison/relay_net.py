@@ -68,6 +68,14 @@ def validate_msg(msg: dict) -> None:
         raise ValueError("from must be a non-empty string")
     if not isinstance(msg.get("type"), str) or not msg["type"]:
         raise ValueError("type must be a non-empty string")
+    # Relay routing fields (top of the envelope, never in _meta): present
+    # only when the sender stamped them; when present they must be usable
+    # as routing keys, i.e. non-empty strings. The receiver re-validates
+    # them against live state after auth — this check only refuses garbage.
+    for field in ("agent", "chat"):
+        if field in msg and (not isinstance(msg[field], str)
+                             or not msg[field]):
+            raise ValueError(f"{field} must be a non-empty string")
     # v4.8 S3: board.propose is the one reserved type a REMOTE machine may
     # send (the maquina-pessoal asking for work). The review channel stays local.
     if msg["type"] in relay.RESERVED_TYPES - relay.BOARD_TYPES:
