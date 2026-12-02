@@ -631,7 +631,9 @@ class Bindings:
 
     def _deliver_to_peer(self, to: str, mtype: str, payload: dict,
                          identity: dict | None,
-                         hall: dict | None = None) -> tuple[bool, str]:
+                         hall: dict | None = None,
+                         *, agent: str | None = None,
+                         chat: str | None = None) -> tuple[bool, str]:
         """Hand one message to the peer's own address. Returns (ok, reason).
 
         Single delivery path for send / broadcast / hall fan-out: three copies
@@ -639,6 +641,11 @@ class Bindings:
         nobody reads. On success ``reason`` is empty, or a note the sender
         should see — a remote peer that did not answer gets its mail parked
         here for it to pull, and "ok" alone would read as "it arrived".
+
+        Relay routing: ``agent``/``chat`` are stamped on top of the envelope
+        (never in ``_meta``) only by callers that KNOW them from runtime
+        state — the hall fan-out. Every other caller leaves them out and the
+        message keeps the current behaviour (routed by ``to`` alone).
         """
         from ..liaison import directory, relay_transport
         card = directory.get(to)
@@ -646,6 +653,7 @@ class Bindings:
             return False, f"peer {to} is not in the directory"
         envelope = {"from": self.self_instance_id, "to": to, "type": mtype,
                     "payload": mailbox.with_envelope(payload, identity, hall)}
+        envelope = mailbox.stamp_routing(envelope, agent=agent, chat=chat)
         route = relay_transport.deliver_route(card, envelope)
         if not route:
             return False, f"peer {to} unreachable"
@@ -1058,9 +1066,24 @@ class Bindings:
                       hall: dict | None = None) -> int:
         """One delivery point for the hall fan-out — halls.py resolves names
         and never learns about transport. Raises so the caller's per-peer
-        isolation counts an unreachable member as NOT delivered (R1)."""
+        isolation counts an unreachable member as NOT delivered (R1).
+
+        Relay routing: the hall id is the chat, and the sender agent is
+        stamped only when halls.py knows it as a member of that hall
+        (declared or imported, not declined) — a sender the hall never
+        heard of stays unstamped rather than self-declared. Without a
+        hall neither field is determinable here, so both are omitted.
+        """
+        hall_id = hall.get("id") if isinstance(hall, dict) else None
+        chat = hall_id or None
+        agent = None
+        if hall_id:
+            from ..liaison import halls
+            if halls.is_member(hall_id, from_instance):
+                agent = from_instance
         delivered, reason = self._deliver_to_peer(to_instance, type, payload,
-                                                  identity, hall)
+                                                  identity, hall,
+                                                  agent=agent, chat=chat)
         if not delivered:
             raise RuntimeError(reason)
         return mailbox.send(self.liaison_db, from_instance=from_instance,
