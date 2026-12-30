@@ -121,7 +121,7 @@ SCENARIOS = {
     "git_failed": (s_gitfail, w(pid="lessons/e/b")),
 }
 SCENARIOS["unauthorized"] = (None, w())          # F4: no identity given (MCP without --storage / CLI without --storage)
-NOT_PROVOKABLE_V413 = {"forbidden": "no scopes before /v1 (v4.14)",
+NOT_PROVOKABLE_V413 = {"forbidden": "reserved for a denied local operation; not provokable in the local release",
                        "io_error": "generic OSError wrapper; not reliably provokable",
                        "writer_timeout": "covered in test_writer.test_second_process_does_not_drain_while_locked",
                        "cursor_expired": "covered in test_index.test_idx_cursor",

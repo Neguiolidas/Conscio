@@ -1,4 +1,4 @@
-"""Error taxonomy shared by the CLI, the local MCP and (from v4.14) /v1. Spec §5.1.
+"""Error taxonomy shared by the CLI and the local MCP.
 
 Success: {"ok": true, "result": ..., "warnings": [...]}
 Error:   {"ok": false, "error": {"code", "message", "field"?, "retryable", "action"?, ...}}
@@ -6,7 +6,7 @@ Rule: no error ever becomes an empty result.
 """
 from __future__ import annotations
 
-# code -> (http status, retryable)
+# code -> (status class, retryable)
 CODES: dict[str, tuple[int, bool]] = {}
 for _c in ("bad_id", "symlink_refused", "bad_format", "bad_yaml", "no_frontmatter", "bad_field",
            "bad_origem", "bad_confianca", "tipo_mismatch", "id_mismatch", "bad_body",

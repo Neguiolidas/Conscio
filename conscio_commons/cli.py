@@ -72,8 +72,6 @@ def main(argv=None) -> int:
     rp = sub.add_parser("repo-add")
     rp.add_argument("--name", required=True)
     rp.add_argument("--path", required=True)
-    ps = sub.add_parser("push")
-    ps.add_argument("--remote", required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "init":
@@ -122,12 +120,6 @@ def main(argv=None) -> int:
         if a.cmd == "cache-sync":
             from .capture import cache_sync
             return _out(ok(cache_sync(Path(a.root), a.client, Path(a.space))))
-        if a.cmd == "push":
-            cfg = C.load(Path(a.root))
-            if a.remote.startswith("-"):
-                raise CommonsError("bad_field", "remote must not start with a dash", field="remote")
-            W.git(Path(a.root), "push", "-q", a.remote, "HEAD:refs/heads/main", host_id=cfg.host_id)
-            return _out(ok({"pushed": a.remote}))
     except CommonsError as e:
         return _out(e.to_dict())
     except (OSError, ValueError) as e:

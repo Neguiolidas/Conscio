@@ -25,6 +25,8 @@ measurement, not assertion. Local-first with a small core
 
 **Latest release — `v4.12.0` "MCP Skills serve user skills":** the MCP Skills extension (SEP-2640) serves the plugin's skills over MCP as `skill://` resources behind `--enable-skills`, and `--skills-root <dir>` now unions a directory of user skills with the bundled ones: a user skill wins a name collision, every per-skill validation is reused for user skills, and a `--skills-root` that is not an existing directory refuses to start (exit 2) only with the skills gate on. The release also cleans up the SEP-2640 CI (ruff + pyright).
 
+**Prepared, not yet released — `v4.13.0` "Commons: shared memory between agents (local)":** adds the local-only `conscio_commons` package and `conscio-commons` CLI, with markdown pages, a rebuildable FTS5/BM25 index, a single writer, per-client capture, space import, and a local MCP server. It opens no socket and ships no network transport, remote endpoint, pairing flow, or push command. It also fixes the wake hook on Windows.
+
 See [CHANGELOG](CHANGELOG.md) for details.
 
 > Full version history: [**CHANGELOG.md**](CHANGELOG.md).
@@ -52,7 +54,8 @@ pip install -e ".[dev]"      # from source, with the dev toolchain
 
 Requires Python ≥ 3.10. The core depends on `numpy` and `cryptography` (`sqlite3` is stdlib) and is
 typed (PEP 561). The wheel ships console scripts `conscio`, `conscio-mcp`,
-`conscio-daemon`, `conscio-hub`, `conscio-observatory`, `conscio-bench`. `dev`/`docs`
+`conscio-daemon`, `conscio-hub`, `conscio-observatory`, `conscio-bench`,
+`conscio-reactor`, `conscio-relay-bridge`, `conscio-commons`. `dev`/`docs`
 extras never enter the runtime import graph.
 
 ## Quick start

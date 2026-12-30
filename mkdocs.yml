@@ -63,6 +63,7 @@ nav:
       - MCP server (embodiment): guides/mcp.md
       - Hub: guides/hub.md
       - Noosphere (society): guides/noosphere.md
+      - Commons (local shared memory): guides/commons.md
       - Observatory (read-only view): guides/observatory.md
       - Liaison (cross-agent review): guides/liaison.md
       - Ambient (per-machine task board): guides/ambient.md

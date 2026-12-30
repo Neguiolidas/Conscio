@@ -117,15 +117,8 @@ def test_git_identity_hostile_config(cm, root, tmp_path, monkeypatch):
     assert out == f"conscio-commons|commons@{cfg_host}.invalid|conscio-commons|commons@{cfg_host}.invalid|N"
 
 
-def test_git_push_and_divergence(cm, root, tmp_path):
-    bare = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+def test_git_divergence(cm, root):
     mk(cm, "lessons/g/a")
-    r = run_cli(root, "push", "--remote", str(bare))
-    assert r.returncode == 0, r.stdout + r.stderr
-    head = git(root, "rev-parse", "HEAD").stdout.strip()
-    assert subprocess.run(["git", "--git-dir", str(bare), "rev-parse", "main"], capture_output=True,
-                          text=True).stdout.strip() == head
     # hand commit on top is a descendant: fine
     (root / "wiki" / "notas.txt").write_text("x")
     git(root, "add", "notas.txt")

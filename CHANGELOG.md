@@ -18,15 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and idempotency, per-client capture, space import, and a local MCP server
   with four tools. Zero LLM, zero network. Threat model is accident, not
   adversary: a rule cannot be born by mistake, and permanent rules require
-  the owner signature. Network transport and pairing are not in this release.
+  the owner signature. This release is local-only: it opens no socket and
+  ships no network transport, remote endpoint, pairing flow, or push command.
 
 ### Fixed
 - **Wake hook on Windows.** `conscio_wake.py` imported `fcntl` at module top,
   so every run died with `ModuleNotFoundError` on Windows. It now imports
   tolerantly and locks through `msvcrt.locking` on Windows, `flock` elsewhere.
 
-
-### Fixed
 - **MCP Skills `--skills-root` (SEP-2640 follow-up).** An unreadable user
   root no longer poisons the catalog: it is skipped at load with a log
   line and the bundled skills still load. Empty `--skills-root` is
