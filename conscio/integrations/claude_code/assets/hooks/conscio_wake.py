@@ -33,7 +33,6 @@ Two properties make the pair safe to leave armed:
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -45,6 +44,13 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:
+    # Windows has no fcntl. The hook is a standalone script, so it cannot import
+    # conscio.filelock; _lock_nonblocking/_unlock follow its rule (msvcrt.locking on byte 0).
+    fcntl = None  # type: ignore[assignment]
 
 PROC_ROOT = Path("/proc")  # one literal; tests point it at a missing dir (C8)
 BUSY_TIMEOUT_MS = 5000
@@ -752,7 +758,7 @@ def _cmd_react(argv: list[str]) -> int:
     retry_deadline = time.monotonic() + 2 * interval + 1
     while True:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _lock_nonblocking(lock)
             break
         except (BlockingIOError, InterruptedError, OSError):
             if time.monotonic() >= retry_deadline:
@@ -776,7 +782,7 @@ def _cmd_react(argv: list[str]) -> int:
         state["error"] = "codex CLI not found (CONSCIO_CODEX_BIN / PATH)"
         _react_state_save(state_path, state)
         sys.stderr.write("[react] " + state["error"] + "\n")
-        fcntl.flock(lock, fcntl.LOCK_UN)
+        _unlock(lock)
         os.close(lock)
         return 3
     pending_since: float | None = None
@@ -857,7 +863,7 @@ def _cmd_react(argv: list[str]) -> int:
             time.sleep(interval)
     finally:
         try:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+            _unlock(lock)
         except Exception:
             pass
         os.close(lock)
@@ -1153,6 +1159,31 @@ def _react_mcp_error_state(mcp_config: str, session: str, cause: str) -> None:
 
 
 
+# msvcrt constants (Windows only; Pyright on Linux cannot see them, so the numeric values).
+_LK_UNLCK = 0
+_LK_NBLCK = 2
+
+
+def _lock_nonblocking(fd: int) -> None:
+    """An exclusive, non-blocking lock on a sentinel file; OSError when another holds it.
+    POSIX: fcntl.flock. Windows: msvcrt.locking on byte 0 (the rule of conscio/filelock.py)."""
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+    import msvcrt  # type: ignore[import-not-found]
+    os.lseek(fd, 0, os.SEEK_SET)
+    msvcrt.locking(fd, _LK_NBLCK, 1)  # type: ignore[reportAttributeAccessIssue]
+
+
+def _unlock(fd: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return
+    import msvcrt  # type: ignore[import-not-found]
+    os.lseek(fd, 0, os.SEEK_SET)
+    msvcrt.locking(fd, _LK_UNLCK, 1)  # type: ignore[reportAttributeAccessIssue]
+
+
 def _reactor_live(storage: Path, session: str) -> bool:
     """True when a live reactor holds the lock for this session: probe with a
     non-blocking flock; a held lock means one is running, a free lock (which
@@ -1164,8 +1195,8 @@ def _reactor_live(storage: Path, session: str) -> bool:
     except Exception:
         return False
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(fd, fcntl.LOCK_UN)     # we only probed
+        _lock_nonblocking(fd)
+        _unlock(fd)     # we only probed
         return False
     except (BlockingIOError, InterruptedError, OSError):
         return True
