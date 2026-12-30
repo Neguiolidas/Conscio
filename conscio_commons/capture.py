@@ -15,8 +15,10 @@ serializes concurrent appends); the single writer only serves wiki/.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
+import shutil
 import stat
 import sys
 from pathlib import Path
@@ -53,7 +55,7 @@ def _plain_dir(p: Path) -> None:
 
 
 def capture_dir(root: Path, client: str) -> Path:
-    if not _CLIENT.match(client or ""):
+    if not _CLIENT.fullmatch(client or ""):
         raise CommonsError("bad_field", f"bad client name {client!r}", field="client")
     base = Path(root) / "capture"
     _plain_dir(base)
@@ -67,7 +69,8 @@ def capture_dir(root: Path, client: str) -> Path:
     return d
 
 
-EVENTS = ("post-tool-use", "post-tool-use-failure", "pre-compact", "post-compact")
+EVENTS = ("post-tool-use", "post-tool-use-failure", "pre-compact", "post-compact",
+          "session-start")
 
 
 def sink_dir(root: Path, client: str, space: Path | None) -> tuple[str, Path]:
@@ -87,6 +90,15 @@ def on_event(root: Path, client: str, event: str, payload: dict, *, space: Path 
     if event not in EVENTS:
         raise CommonsError("bad_field", f"unknown event {event!r}", field="event")
     sink, dest = sink_dir(root, client, space)
+    if event == "session-start":
+        dm = deepminer()
+        conn = obsstore.connect(dest / "obs.db")
+        try:
+            obsstore.prune(conn, max_age_days=dm.RETENTION_DAYS,
+                           max_bytes=dm.RETENTION_BYTES)
+        finally:
+            conn.close()
+        return sink
     deepminer()._HANDLERS[event](payload, obsstore, dest)
     return sink
 
@@ -119,10 +131,86 @@ def _rows(db_path: Path):
         conn.close()
 
 
+def _full_rows(db_path: Path) -> list[tuple]:
+    """Every stored column except the local id: the foreign-row check must
+    not pass on a hand-picked subset of fields."""
+    conn = obsstore.connect(db_path)
+    try:
+        return conn.execute(
+            "SELECT tool, project, agent, session_id, ts, in_h, out_h, in_n, out_n,"
+            " truncated FROM observations ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
+def _full_rows_snapshot(db_path: Path) -> list[tuple]:
+    """Read via a copy so checking never touches live -wal/-shm sidecars."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        snap = Path(td) / "obs.db"
+        shutil.copyfile(db_path, snap)
+        for sfx in ("-wal", "-shm"):
+            side = Path(str(db_path) + sfx)
+            if side.is_file():
+                shutil.copyfile(side, str(snap) + sfx)
+        return _full_rows(snap)
+
+
+BINDING = ".obs.db.commons-binding.json"
+
+
+def _check_binding(space: Path, root: Path, client: str) -> None:
+    mark = space / BINDING
+    if not mark.is_file():
+        return
+    try:
+        bound = json.loads(mark.read_text())
+    except (OSError, ValueError):
+        bound = {}
+    if bound.get("client") != client or bound.get("root") != str(Path(root).resolve()):
+        raise CommonsError("exists",
+                           f"{space} is bound to client {bound.get('client')!r} of "
+                           f"{bound.get('root')!r}, not {client!r} of {root}; refusing "
+                           "to replace its cache", field="client")
+
+
 def cache_sync(root: Path, client: str, space: Path) -> dict:
-    """Rebuild <space>/obs.db from capture/<client>/obs.db (the space is a cache)."""
+    """Rebuild <space>/obs.db from capture/<client>/obs.db (the space is a cache).
+
+    Refuses, without touching the destination, when the client capture does
+    not exist or when the destination holds rows that did not come from this
+    capture: a typo must never erase a populated space.
+    """
+    if not _CLIENT.fullmatch(client or ""):
+        raise CommonsError("bad_field", f"bad client name {client!r}", field="client")
+    cfg = C.load(Path(root))  # root must be a real Commons root, checked first
+    if cfg.sink(client) != "commons":
+        raise CommonsError("not_found",
+                           f"client {client!r} is not registered with sink=commons "
+                           f"in {root}; refusing to replace the space cache",
+                           field="client")
+    src = Path(root) / "capture" / client / "obs.db"
+    if not src.is_file():
+        raise CommonsError("not_found",
+                           f"no capture for client {client!r} at {src}; refusing to "
+                           "replace the space cache", field="client")
     src = capture_dir(root, client) / "obs.db"
     space = Path(space)
+    dest = space / "obs.db"
+    if dest.is_file() and not dest.is_symlink():
+        from collections import Counter
+        foreign = Counter(_full_rows_snapshot(dest)) - Counter(_full_rows(src))
+        if foreign:
+            raise CommonsError("exists",
+                               f"{dest} holds {sum(foreign.values())} observation(s) "
+                               f"that did not come from capture/{client}; refusing to "
+                               "replace it", field="space")
+    if dest.is_file() and not (space / BINDING).is_file():
+        raise CommonsError("exists",
+                           f"{dest} exists without a Commons binding mark; refusing "
+                           "to replace a space this command did not create",
+                           field="space")
+    _check_binding(space, Path(root), client)
     space.mkdir(parents=True, exist_ok=True)
     tmp = space / ".obs.db.cache-sync"
     for sfx in ("", "-wal", "-shm"):
@@ -130,6 +218,13 @@ def cache_sync(root: Path, client: str, space: Path) -> dict:
             os.unlink(str(tmp) + sfx)
         except FileNotFoundError:
             pass
+    dm = deepminer()
+    conn = obsstore.connect(src)
+    try:
+        obsstore.prune(conn, max_age_days=dm.RETENTION_DAYS,
+                       max_bytes=dm.RETENTION_BYTES)
+    finally:
+        conn.close()
     n = 0
     out = obsstore.connect(tmp)
     try:
@@ -145,12 +240,18 @@ def cache_sync(root: Path, client: str, space: Path) -> dict:
         out.execute("PRAGMA journal_mode=DELETE")
     finally:
         out.close()
+    if dest.is_file() and not dest.is_symlink():
+        shutil.copyfile(dest, str(dest) + ".bak")
+    os.replace(tmp, dest)
+    # Sidecars belong to the replaced file; removing them before the replace
+    # breaks live WAL connections and strands the space if the replace fails.
     for sfx in ("-wal", "-shm"):
         try:
-            os.unlink(str(space / "obs.db") + sfx)
+            os.unlink(str(dest) + sfx)
         except FileNotFoundError:
             pass
-    os.replace(tmp, space / "obs.db")
+    (space / BINDING).write_text(json.dumps(
+        {"client": client, "root": str(Path(root).resolve())}) + "\n")
     return {"client": client, "rows": n, "space": str(space)}
 
 
@@ -173,9 +274,25 @@ def hook_main(argv: list[str]) -> int:
     ap.add_argument("--client", required=True)
     ap.add_argument("--space")
     a = ap.parse_args(argv)
+    raw = ""
     try:
-        payload = json.loads(sys.stdin.read() or "{}")
+        raw = sys.stdin.read() or "{}"
+        payload = json.loads(raw)
         on_event(Path(a.root), a.client, a.event, payload, space=Path(a.space) if a.space else None)
     except Exception as e:                       # fail open, never silent
-        print(f"commons capture: {type(e).__name__}: {e}", file=sys.stderr)
+        msg = f"commons capture: {type(e).__name__}: {e}"
+        print(msg, file=sys.stderr)
+        try:  # a stderr line nobody reads is a dropped capture; keep a record
+            log = Path(a.root) / "capture" / "hook-failures.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write(f"{a.client} {a.event}: {msg}\n")
+            spool = log.parent / "failed"
+            spool.mkdir(parents=True, exist_ok=True)
+            import time as _time
+            (spool / f"{int(_time.time() * 1000)}-{a.client}-{a.event}.json").write_text(
+                json.dumps({"client": a.client, "event": a.event, "raw": raw,
+                            "error": msg}, ensure_ascii=False))
+        except OSError:
+            pass
     return 0

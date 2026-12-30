@@ -64,22 +64,22 @@ def load(root: Path, *, strict: bool = True) -> Config:
         raise CommonsError("config_insecure", f"commons.yaml is not valid YAML: {e}") from None
     owners = [str(x) for x in (d.get("owners") or [])]
     for o in owners:
-        if not KEY_RE.match(o):
+        if not KEY_RE.fullmatch(o):
             raise CommonsError("config_insecure", f"bad owner key {o!r}")
     n = d.get("n_emissores_regra", 2)
     if not isinstance(n, int) or isinstance(n, bool) or n < 2:
         raise CommonsError("config_insecure", "n_emissores_regra must be an int >= 2")
     repos = {str(k): str(v) for k, v in (d.get("repos") or {}).items()}
     for k in repos:
-        if not _NAME.match(k):
+        if not _NAME.fullmatch(k):
             raise CommonsError("config_insecure", f"bad repo name {k!r}")
     clients = {}
     for k, v in (d.get("clients") or {}).items():
-        if not _NAME.match(str(k)) or (v or {}).get("sink", "local") not in ("local", "commons"):
+        if not _NAME.fullmatch(str(k)) or (v or {}).get("sink", "local") not in ("local", "commons"):
             raise CommonsError("config_insecure", f"bad client {k!r}")
         clients[str(k)] = dict(v or {})
     host_id = str(d.get("host_id") or "")
-    if host_id and not _NAME.match(host_id):
+    if host_id and not _NAME.fullmatch(host_id):
         raise CommonsError("config_insecure", f"bad host_id {host_id!r}")
     return Config(host_id, owners, n, repos, clients, hashlib.sha256(raw).hexdigest())
 

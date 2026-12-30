@@ -9,17 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [4.13.0] - Unreleased — Commons: shared memory between agents (local)
+## [4.13.0] - 2026-12-30 — Commons: shared memory between agents (local)
 
 ### Added
 - **Conscio Commons (`conscio_commons`, `conscio-commons` CLI).** Local-only
   shared memory between agents: markdown pages with frontmatter, a derived
   FTS5/BM25 index rebuildable from scratch, a single writer with queue, lock
   and idempotency, per-client capture, space import, and a local MCP server
-  with four tools. Zero LLM, zero network. Threat model is accident, not
-  adversary: a rule cannot be born by mistake, and permanent rules require
-  the owner signature. This release is local-only: it opens no socket and
-  ships no network transport, remote endpoint, pairing flow, or push command.
+  with four tools. Linux only. It makes no LLM call and opens no socket in the
+  tested paths. Threat model is accident, not adversary: a rule cannot be born by mistake, and permanent rules require
+  the owner signature. This release is local-only and ships no network transport,
+  remote endpoint, pairing flow, or push command.
 
 ### Fixed
 - **Wake hook on Windows.** `conscio_wake.py` imported `fcntl` at module top,

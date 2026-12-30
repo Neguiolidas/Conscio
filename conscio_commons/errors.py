@@ -42,9 +42,6 @@ class CommonsError(Exception):
         super().__init__(message)
         self.code, self.message, self.field, self.extra = code, message, field, extra
 
-    @property
-    def http(self) -> int:
-        return CODES[self.code][0]
 
     def to_dict(self) -> dict:
         e = {"code": self.code, "message": self.message, "retryable": CODES[self.code][1]}

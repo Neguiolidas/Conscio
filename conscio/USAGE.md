@@ -36,7 +36,7 @@ pip install conscio
 pip install -e ".[dev]"
 ```
 
-This installs 8 console scripts:
+This installs 9 console scripts:
 
 - `conscio` — main CLI
 - `conscio-mcp` — MCP stdio server (the "embodiment" surface)
@@ -46,6 +46,7 @@ This installs 8 console scripts:
 - `conscio-bench` — inference backend benchmark
 - `conscio-reactor` — relay reactor (background delivery watcher)
 - `conscio-relay-bridge` — relay network bridge
+- `conscio-commons` — local shared memory (Linux only)
 
 ## Quickstart — Python API
 

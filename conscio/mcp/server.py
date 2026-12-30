@@ -1788,7 +1788,7 @@ def _arg_parser() -> argparse.ArgumentParser:
                              "schemas to reduce token usage for small models "
                              "(Qwen 0.8B, etc.). Saves ~80%% of schema tokens.")
     parser.add_argument("--mode", choices=modes.MODES, default=None,
-                        help="tool surface: lite (10), balanced (19), high (21) "
+                        help="tool surface: lite (10), balanced (19), high (27) "
                              "or ultra (all 37). A mode persisted in the space "
                              "wins over this flag; a fresh install defaults to "
                              "balanced, an existing install keeps its own.")

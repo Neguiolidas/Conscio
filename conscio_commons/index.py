@@ -53,7 +53,7 @@ def body_links(corpo: str) -> list[str]:
         line = re.sub(r"`[^`]*`", "", line)
         for m in _LINK_RE.finditer(line):
             t = m.group(1).strip()
-            if P.PAGE_ID_RE.match(t) and t not in out:
+            if P.PAGE_ID_RE.fullmatch(t) and t not in out:
                 out.append(t)
     return out
 
@@ -79,16 +79,16 @@ def emitter_of(ref: str, pages: dict, verify_git=None) -> tuple[tuple[str, str],
             return None
         return ("agent", row["autor"]), row["origem"] == "tool_result"
     if kind == "git":
-        m = P.GIT_REF_RE.match(ref)
+        m = P.GIT_REF_RE.fullmatch(ref)
         if m is None or verify_git is None or not verify_git(m.group(1), m.group(2)):
             return None
         return ("repo", m.group(1)), False
     if kind == "url":
-        m = re.match(r"^url:https://(?:[^@/?#]*@)?([^/:?#]+)", ref)
+        m = re.match(r"^url:https://(?:[^@/?#]*@)?([^/:?#]+)", ref)  # prefix parse, not validation
         return ("host", (m.group(1) if m else "").lower()), False
     if kind == "relay":
         return ("relay", ref[6:]), False
-    hm = P.HUMAN_REF_RE.match(ref)
+    hm = P.HUMAN_REF_RE.fullmatch(ref)
     return ("human", hm.group(1) if hm else ref), False
 
 

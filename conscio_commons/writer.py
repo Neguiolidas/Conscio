@@ -291,7 +291,7 @@ class Writer:
                     warnings.append(warn("ref_nao_verificavel", "page ref missing, edited outside the "
                                          "writer or superseded; it does not count", ref=ref))
             elif kind == "git":
-                m = P.GIT_REF_RE.match(ref)
+                m = P.GIT_REF_RE.fullmatch(ref)
                 if m is None:
                     warnings.append(warn("ref_nao_verificavel", "git ref malformed", ref=ref))
                     continue
@@ -368,7 +368,7 @@ class Writer:
     def apply(self, ix: Index, req: dict) -> tuple[dict, str | None]:
         """Returns (envelope, written page id or None)."""
         rid = req.get("request_id")
-        if not isinstance(rid, str) or not re.match(r"^[A-Za-z0-9_-]{8,80}$", rid):
+        if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", rid):
             raise CommonsError("bad_field", "request_id must match [A-Za-z0-9_-]{8,80}", field="request_id")
         psha = payload_sha(req)
         r = self.db.execute("SELECT payload_sha, page_id, versao FROM idem WHERE rid = ?", (rid,)).fetchone()
@@ -398,7 +398,7 @@ class Writer:
         if ev is not None and (isinstance(ev, bool) or not isinstance(ev, int) or ev < 1):
             raise CommonsError("bad_field", "expected_version must be an int >= 1", field="expected_version")
         autor, rotulo = req.get("autor"), req.get("autor_rotulo")
-        if not isinstance(autor, str) or not P.AGENT_RE.match(autor) or not isinstance(rotulo, str):
+        if not isinstance(autor, str) or not P.AGENT_RE.fullmatch(autor) or not isinstance(rotulo, str):
             raise CommonsError("unauthorized", "request has no valid agent identity")
         raw, cur, perr = self._current(pid)
         new_sha = P.conteudo_sha256(decl, corpo)

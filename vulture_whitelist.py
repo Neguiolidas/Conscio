@@ -425,15 +425,9 @@ newurl  # noqa: F821  # parameter of redirect_request: passed by urllib
 
 
 # Conscio Commons public surface: capture.dump is the comparable-content
-# helper tests and equality checks call; errors.http maps codes to HTTP
-# status for the network transport; DECLARED_OPTIONAL and Page.to_bytes are
-# format API. row_factory is the sqlite3 idiom (assignment has the effect).
+# helper tests and equality checks call. row_factory is the sqlite3 idiom
+# (assignment has the effect).
 from conscio_commons.capture import dump as _commons_dump
-from conscio_commons.errors import CommonsError as _CommonsError
-from conscio_commons.page import DECLARED_OPTIONAL, Page as _CommonsPage
 
 _commons_dump
-_CommonsError.http
-DECLARED_OPTIONAL
-_CommonsPage.to_bytes
 row_factory  # noqa: F821

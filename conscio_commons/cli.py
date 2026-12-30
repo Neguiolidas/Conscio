@@ -23,6 +23,10 @@ def _cm(a, via="cli") -> Commons:
 
 
 def main(argv=None) -> int:
+    if not sys.platform.startswith("linux"):
+        return _out(CommonsError(
+            "commons_unsupported",
+            f"Conscio Commons is Linux only (this platform: {sys.platform})").to_dict())
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "capture":
         from .capture import hook_main

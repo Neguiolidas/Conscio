@@ -70,7 +70,7 @@ def import_space(cm: Commons, space: str | Path, content_db: str | Path | None =
             pid = f"lessons/import/{_slug(cat or 'misc', 40)}/{_slug(label)}-{sid}"
             imp = {"espaco": str(iid), "fonte": str(sid), "fidelidade": fid}
             if fid == "reconstruida":
-                imp["conteudo_original_sha256"] = chash if chash and re.match(r"^[0-9a-f]{64}$", chash) else \
+                imp["conteudo_original_sha256"] = chash if chash and re.fullmatch(r"[0-9a-f]{64}", chash) else \
                     hashlib.sha256(b"").hexdigest()
             fields = {"titulo": (label or f"source {sid}").replace("\n", " ").replace("\r", " ")[:200].strip()
                       or f"source {sid}", "origem": "tool_result", "tags": ["import", _slug(cat or "misc", 60)],

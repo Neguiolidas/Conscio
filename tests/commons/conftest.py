@@ -1,5 +1,6 @@
-"""Shared fixtures. Every Commons root lives under pytest's tmp_path on local disk (/tmp): SQLite on
-the FUSE /workspace gave a Bus error."""
+"""Shared fixtures. Every Commons root lives under pytest's tmp_path, never
+a real user Commons: SQLite on the FUSE /workspace gave a Bus error, so the
+root must also not sit on a FUSE mount."""
 import os
 import subprocess
 import sys
@@ -29,8 +30,10 @@ def _clean_env(monkeypatch):
 
 @pytest.fixture
 def root(tmp_path):
-    assert str(tmp_path).startswith("/tmp"), tmp_path
+    assert tmp_path != Path.home(), tmp_path
+    assert not (tmp_path / "commons.yaml").exists(), tmp_path
     r = tmp_path / "commons"
+    assert not r.exists() or not any(r.iterdir()), r
     W.init_root(r)
     return r
 

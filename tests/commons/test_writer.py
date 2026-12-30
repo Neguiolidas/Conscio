@@ -4,7 +4,7 @@ import os
 import subprocess
 
 import pytest
-from conftest import HERE, PYEXE, code, env_py, ident, mk, run_cli, upd
+from conftest import HERE, PYEXE, code, env_py, ident, mk, upd
 
 from conscio_commons import writer as W
 from conscio_commons.api import Commons, new_request_id

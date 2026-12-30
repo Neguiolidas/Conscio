@@ -7,17 +7,30 @@ queue, lock, and idempotency checks.
 
 ## Surfaces
 
-- `conscio-commons` — command-line interface for init, write, read, search,
-  status, brief, sync, reindex, capture, and space import.
+- `conscio-commons` — command-line interface (commands below).
 - `conscio-commons mcp` — local MCP server with four tools.
 - `conscio_commons` — Python package used by both surfaces.
 
 ## Scope
 
-This release is local-only. It makes no LLM call, opens no socket, and ships
-no network transport, remote endpoint, pairing flow, or push command. The
-threat model is accident, not adversary: a rule cannot be born by mistake,
-and permanent rules require the owner signature.
+This release is local-only and **Linux only**: the CLI refuses to run on
+other platforms. It makes no LLM call and opens no socket in the tested
+paths, and ships no network transport, remote endpoint, pairing flow, or
+push command. The threat model is accident, not adversary: a rule cannot
+be born by mistake, and permanent rules require the owner signature.
+
+## Commands
+
+`init`, `write`, `sign`, `read`, `search`, `status`, `brief`, `sync`,
+`reindex`, `import-space`, `cache-sync`, `owner-add`, `client-set`,
+`repo-add`, plus `capture <event>` (the capture hook) and `mcp` (the local
+MCP server).
+
+`cache-sync --client <name> --space <dir>` rebuilds `<space>/obs.db` from
+`capture/<client>/obs.db`: the space database is a cache of that client's
+capture, and the command replaces it wholesale. It refuses, without
+touching the destination, when the client has no capture or when the
+destination holds observations that did not come from that capture.
 
 ## Author
 

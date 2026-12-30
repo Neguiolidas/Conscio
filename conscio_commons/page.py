@@ -39,7 +39,6 @@ FIDELIDADES = ("exata", "reconstruida")
 
 DECLARED_ORDER = ("commons", "id", "tipo", "titulo", "origem", "confianca_teto",
                   "evidencia", "tags", "substitui", "importado")
-DECLARED_OPTIONAL = ("confianca_teto", "importado")
 CARIMBO_ORDER = ("autor", "autor_rotulo", "via", "origem", "confianca", "versao", "criado",
                  "atualizado", "escrita", "conteudo_sha256")
 ASSINATURA_ORDER = ("chave", "sobre", "sig", "em")
@@ -71,7 +70,7 @@ KEY_RE = re.compile(r"^ed25519:[0-9a-f]{64}$")
 
 # ── ids and refs ────────────────────────────────────────────────────────────
 def check_id(page_id) -> str:
-    if (not isinstance(page_id, str) or len(page_id) > 600 or not PAGE_ID_RE.match(page_id)
+    if (not isinstance(page_id, str) or len(page_id) > 600 or not PAGE_ID_RE.fullmatch(page_id)
             or any(s in (".", "..") or s.startswith(".") for s in page_id.split("/"))
             or page_id.endswith(".md")):
         raise CommonsError("bad_id", f"invalid page id {page_id!r}: lowercase [a-z0-9._-] segments "
@@ -86,11 +85,11 @@ def tipo_of(page_id: str) -> str:
 
 def ref_kind(ref: str) -> str:
     """page | git | url | relay | human. Raises bad_field on anything else."""
-    if PAGE_ID_RE.match(ref):
+    if PAGE_ID_RE.fullmatch(ref):
         return "page"
     for kind, rx in (("git", GIT_REF_RE), ("url", URL_REF_RE), ("relay", RELAY_REF_RE),
                      ("human", HUMAN_REF_RE)):
-        if rx.match(ref):
+        if rx.fullmatch(ref):
             return kind
     raise CommonsError("bad_field", f"bad evidence ref {ref!r}", field="evidencia")
 
@@ -246,7 +245,7 @@ def validate_declarado(page_id: str, d: dict, *, allow_importado: bool = False) 
     out["evidencia"] = ev
     tags = _str_list("tags", d.get("tags"), MAX_TAGS)
     for t in tags:
-        if not TAG_RE.match(t):
+        if not TAG_RE.fullmatch(t):
             raise CommonsError("bad_field", f"bad tag {t!r}", field="tags")
     out["tags"] = tags
     sub = _str_list("substitui", d.get("substitui"), MAX_SUBSTITUI)
@@ -264,7 +263,7 @@ def validate_declarado(page_id: str, d: dict, *, allow_importado: bool = False) 
             raise CommonsError("bad_field", "bad importado block", field="importado")
         if im["fidelidade"] not in FIDELIDADES:
             raise CommonsError("bad_field", "bad importado.fidelidade", field="importado")
-        if im["fidelidade"] == "reconstruida" and not SHA_RE.match(str(im.get("conteudo_original_sha256", ""))):
+        if im["fidelidade"] == "reconstruida" and not SHA_RE.fullmatch(str(im.get("conteudo_original_sha256", ""))):
             raise CommonsError("bad_field", "reconstruida needs conteudo_original_sha256", field="importado")
         out["importado"] = {k: _str1(f"importado.{k}", im[k], 200) for k in IMPORTADO_ORDER if k in im}
     if tipo == "rule" and not ev:
@@ -277,19 +276,19 @@ def validate_declarado(page_id: str, d: dict, *, allow_importado: bool = False) 
 def _check_carimbo(c) -> dict:
     if not isinstance(c, dict) or set(c) != set(CARIMBO_ORDER):
         raise CommonsError("bad_field", "carimbo must have exactly the writer's fields", field="carimbo")
-    ok = (AGENT_RE.match(str(c["autor"])) and isinstance(c["autor_rotulo"], str) and c["via"] in VIAS
+    ok = (AGENT_RE.fullmatch(str(c["autor"])) and isinstance(c["autor_rotulo"], str) and c["via"] in VIAS
           and c["origem"] in ORIGENS_CARIMBO and c["confianca"] in CONFIANCAS
           and isinstance(c["versao"], int) and not isinstance(c["versao"], bool) and c["versao"] >= 1
-          and TS_RE.match(str(c["criado"])) and TS_RE.match(str(c["atualizado"]))
-          and isinstance(c["escrita"], str) and SHA_RE.match(str(c["conteudo_sha256"])))
+          and TS_RE.fullmatch(str(c["criado"])) and TS_RE.fullmatch(str(c["atualizado"]))
+          and isinstance(c["escrita"], str) and SHA_RE.fullmatch(str(c["conteudo_sha256"])))
     if not ok:
         raise CommonsError("bad_field", "malformed carimbo", field="carimbo")
     return dict(c)
 
 
 def _check_assinatura(a) -> dict:
-    if not isinstance(a, dict) or set(a) != set(ASSINATURA_ORDER) or not KEY_RE.match(str(a["chave"])) \
-            or not SHA_RE.match(str(a["sobre"])) or not isinstance(a["sig"], str) or not isinstance(a["em"], str):
+    if not isinstance(a, dict) or set(a) != set(ASSINATURA_ORDER) or not KEY_RE.fullmatch(str(a["chave"])) \
+            or not SHA_RE.fullmatch(str(a["sobre"])) or not isinstance(a["sig"], str) or not isinstance(a["em"], str):
         raise CommonsError("bad_field", "malformed assinatura", field="assinatura")
     return dict(a)
 
@@ -332,8 +331,6 @@ class Page:
     def conteudo_sha256(self) -> str:
         return conteudo_sha256(self.declarado, self.corpo)
 
-    def to_bytes(self) -> bytes:
-        return serialize(self.declarado, self.corpo, self.carimbo, self.assinatura)
 
 
 def split(raw: bytes) -> tuple[str, str]:

@@ -45,7 +45,7 @@ jobs:
       - name: Tests (one file at a time)
         run: |
           set -euo pipefail
-          for f in tests/test_*.py; do
+          for f in tests/test_*.py tests/commons/test_*.py; do
             echo "── $f"
             python -m pytest "$f" -q --tb=short -p no:cacheprovider \
               || { rc=$?; [ "$rc" -eq 5 ] && echo "  (no tests collected — ok)" || exit "$rc"; }
