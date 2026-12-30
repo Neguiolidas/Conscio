@@ -59,16 +59,16 @@ jobs:
           pip install ruff pyright bandit vulture
 
       - name: Ruff check
-        run: ruff check conscio/ tests/
+        run: ruff check conscio/ conscio_commons/ tests/
 
       - name: Pyright type check
-        run: pyright conscio/
+        run: pyright conscio/ conscio_commons/
 
       - name: Bandit security scan
-        run: bandit -r conscio/ -q -ll --exit-zero -c .bandit
+        run: bandit -r conscio/ conscio_commons/ -q -ll --exit-zero -c .bandit
 
       - name: Vulture dead code scan
-        run: vulture conscio/ vulture_whitelist.py --min-confidence 60
+        run: vulture conscio/ conscio_commons/ vulture_whitelist.py --min-confidence 60
 
   # Build smoke: catch a packaging regression on every push, not at tag time.
   package:

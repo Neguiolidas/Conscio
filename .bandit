@@ -1,5 +1,6 @@
 targets:
   - conscio
+  - conscio_commons
 severity: medium
 confidence: medium
 skips:

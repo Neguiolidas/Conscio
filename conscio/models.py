@@ -304,9 +304,9 @@ class ModelRegistry:
 
                 # Extract contextLength from instanceLoadTimeConfig
                 ilc = lum.get("instanceLoadTimeConfig", {})
-                for field in ilc.get("fields", []):
-                    if field.get("key") == "llm.load.contextLength":
-                        ctx = field.get("value")
+                for fld in ilc.get("fields", []):
+                    if fld.get("key") == "llm.load.contextLength":
+                        ctx = fld.get("value")
                         if isinstance(ctx, (int, float)) and ctx > 0:
                             # Use the most recent conversation's value
                             ts_str = conv_file.stem.split(".")[0]

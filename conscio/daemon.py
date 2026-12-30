@@ -514,7 +514,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     # cheaply first so the common no-daemon case stays O(1); the real
     # _acquire_pidfile (with its liveness check) runs again at run() and is the
     # authoritative one for the single-daemon invariant.
-    from .daemon import _pid_alive
     # Always a real path now. Previously this was None whenever --storage was
     # absent, which silently disabled the single-daemon invariant for exactly
     # the callers that pass no space — `/conscio:awake` among them.

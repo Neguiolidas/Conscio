@@ -1,0 +1,102 @@
+"""<root>/commons.yaml: owners, n_emissores_regra, verifiable repos, clients. R4.
+
+The file must be a regular file (not a symlink), mode 0600 and owned by the user the
+writer runs as; otherwise the writer refuses to start (config_insecure). Its sha256 is
+shown in commons_status so a change is visible. In v4.13 this protects against
+accidents, not against another process of the same OS user (spec §2.4 [B2]).
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import stat
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from .errors import CommonsError
+from .page import KEY_RE
+
+_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+@dataclass
+class Config:
+    host_id: str
+    owners: list[str] = field(default_factory=list)
+    n_emissores_regra: int = 2
+    repos: dict[str, str] = field(default_factory=dict)
+    clients: dict[str, dict] = field(default_factory=dict)
+    sha256: str = ""
+
+    def sink(self, client: str) -> str:
+        return (self.clients.get(client) or {}).get("sink", "local")
+
+
+def path(root: Path) -> Path:
+    return Path(root) / "commons.yaml"
+
+
+def check_permissions(p: Path) -> None:
+    try:
+        st = os.lstat(p)
+    except FileNotFoundError:
+        raise CommonsError("config_insecure", f"{p} is missing; run `commons init`") from None
+    if not stat.S_ISREG(st.st_mode):
+        raise CommonsError("config_insecure", f"{p} is not a regular file")
+    if st.st_uid != os.geteuid():
+        raise CommonsError("config_insecure", f"{p} is owned by uid {st.st_uid}, not the writer's uid {os.geteuid()}")
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        raise CommonsError("config_insecure", f"{p} has mode {stat.S_IMODE(st.st_mode):o}; must be 0600")
+
+
+def load(root: Path, *, strict: bool = True) -> Config:
+    p = path(root)
+    if strict:
+        check_permissions(p)
+    raw = p.read_bytes()
+    try:
+        d = yaml.safe_load(raw) or {}
+    except yaml.YAMLError as e:
+        raise CommonsError("config_insecure", f"commons.yaml is not valid YAML: {e}") from None
+    owners = [str(x) for x in (d.get("owners") or [])]
+    for o in owners:
+        if not KEY_RE.match(o):
+            raise CommonsError("config_insecure", f"bad owner key {o!r}")
+    n = d.get("n_emissores_regra", 2)
+    if not isinstance(n, int) or isinstance(n, bool) or n < 2:
+        raise CommonsError("config_insecure", "n_emissores_regra must be an int >= 2")
+    repos = {str(k): str(v) for k, v in (d.get("repos") or {}).items()}
+    for k in repos:
+        if not _NAME.match(k):
+            raise CommonsError("config_insecure", f"bad repo name {k!r}")
+    clients = {}
+    for k, v in (d.get("clients") or {}).items():
+        if not _NAME.match(str(k)) or (v or {}).get("sink", "local") not in ("local", "commons"):
+            raise CommonsError("config_insecure", f"bad client {k!r}")
+        clients[str(k)] = dict(v or {})
+    host_id = str(d.get("host_id") or "")
+    if host_id and not _NAME.match(host_id):
+        raise CommonsError("config_insecure", f"bad host_id {host_id!r}")
+    return Config(host_id, owners, n, repos, clients, hashlib.sha256(raw).hexdigest())
+
+
+def save(root: Path, cfg: Config) -> None:
+    d = {"commons_config": 1, "host_id": cfg.host_id, "owners": cfg.owners,
+         "n_emissores_regra": cfg.n_emissores_regra, "repos": cfg.repos, "clients": cfg.clients}
+    p = path(root)
+    tmp = p.with_name(".commons.yaml.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        yaml.safe_dump(d, f, sort_keys=True, allow_unicode=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+
+
+def new(root: Path) -> Config:
+    return Config(host_id=uuid.uuid4().hex[:12])

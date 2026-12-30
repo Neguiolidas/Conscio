@@ -52,8 +52,8 @@ jobs:
           done
       - name: Lint + types
         run: |
-          ruff check conscio/ tests/
-          pyright conscio/
+          ruff check conscio/ conscio_commons/ tests/
+          pyright conscio/ conscio_commons/
 
   build:
     needs: gate

@@ -65,6 +65,7 @@ conscio-hub = "conscio.hub.server:main"
 conscio-observatory = "conscio.observatory.server:main"
 conscio-reactor = "conscio.liaison.reactor:main"
 conscio-relay-bridge = "conscio.liaison.relay_net:main"
+conscio-commons = "conscio_commons.cli:main"
 
 [project.entry-points."conscio.sensors"]
 host = "conscio.perception.host_sensor:HostSensor"
@@ -134,7 +135,7 @@ ignore = [
 ]
 
 [tool.pyright]
-include = ["conscio"]
+include = ["conscio", "conscio_commons"]
 pythonVersion = "3.10"
 typeCheckingMode = "standard"
 reportPossiblyUnboundVariable = "error"
@@ -148,7 +149,7 @@ reportMissingTypeStubs = "none"
 
 # ── bandit (security linter) ────────────────────────────────────────
 [tool.bandit]
-targets = ["conscio"]
+targets = ["conscio", "conscio_commons"]
 severity = "medium"
 confidence = "medium"
 skips = [
@@ -158,7 +159,7 @@ skips = [
 
 # ── vulture (dead code finder) ──────────────────────────────────────
 [tool.vulture]
-paths = ["conscio"]
+paths = ["conscio", "conscio_commons"]
 min_confidence = 60
 # Métodos do_HTTP* são dispatch do BaseHTTPRequestHandler — não são "mortos"
 # row_factory é sqlite3 idiom — atribuição tem efeito colateral
