@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tested paths. Threat model is accident, not adversary: a rule cannot be born by mistake, and permanent rules require
   the owner signature. This release is local-only and ships no network transport,
   remote endpoint, pairing flow, or push command.
+- **Append-only `cache-sync`.** Syncing a client's capture into a space
+  only ever adds rows: the space database is never replaced or deleted,
+  capture ids are preserved, and already-synced rows survive capture
+  pruning. The sync watermark lives inside the space database, in the
+  same transaction as the rows it covers. Sync refuses, without touching
+  the destination, on an invalid root, an unregistered client, a missing
+  capture, or a destination with no mark, a divergent mark, or foreign
+  rows. A failed capture hook spools its payload to `capture/failed/`
+  for replay. The Commons search perf test runs outside the blocking
+  CI and release gates.
 
 ### Fixed
 - **Wake hook on Windows.** `conscio_wake.py` imported `fcntl` at module top,

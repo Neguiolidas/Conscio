@@ -46,6 +46,9 @@ jobs:
         run: |
           set -euo pipefail
           for f in tests/test_*.py tests/commons/test_*.py; do
+            # The Commons search perf test runs in its own non-blocking
+            # job: a slow runner must never block a release.
+            case "$f" in tests/commons/test_perf.py) continue ;; esac
             echo "── $f"
             python -m pytest "$f" -q --tb=short -p no:cacheprovider \
               || { rc=$?; [ "$rc" -eq 5 ] && echo "  (no tests collected — ok)" || exit "$rc"; }

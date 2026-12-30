@@ -1,4 +1,5 @@
-"""v4.13.0 review fixes: cache-sync must never erase a populated space."""
+"""v4.13.0 review fixes: cache-sync is append-only and must never
+erase, replace or strand a populated space."""
 import json
 import subprocess
 import sys
@@ -100,16 +101,18 @@ def test_cli_refuses_non_linux(monkeypatch, capsys):
     assert "Linux" in out
 
 
-def test_cache_sync_binding_and_bak(root, tmp_path):
+def test_cache_sync_binding_and_no_replace(root, tmp_path):
     _seed(root / "capture" / "beta-a" / "obs.db", "Read")
     _seed(root / "capture" / "beta-b" / "obs.db", "Read")  # same rows, other client
     space = tmp_path / "space"
     assert _cli_cache_sync(root, "beta-a", space).returncode == 0
     assert (space / CAP.BINDING).is_file()
+    inode = (space / "obs.db").stat().st_ino
     r = _cli_cache_sync(root, "beta-b", space)  # binding mismatch refuses
     assert r.returncode != 0, r.stdout
     assert _cli_cache_sync(root, "beta-a", space).returncode == 0
-    assert (space / "obs.db.bak").is_file()  # previous cache kept
+    assert (space / "obs.db").stat().st_ino == inode  # appended, never replaced
+    assert not (space / "obs.db.bak").exists()  # no replacement, no backup
 
 
 def test_cache_sync_full_field_foreign(root, tmp_path):
@@ -125,22 +128,20 @@ def test_cache_sync_full_field_foreign(root, tmp_path):
     assert r.returncode != 0, r.stdout
 
 
-def test_cache_sync_replace_failure_keeps_sidecars(root, tmp_path, monkeypatch):
+def test_cache_sync_refusal_keeps_sidecars(root, tmp_path):
+    """A refused sync touches nothing, sidecars included: the destination
+    is judged from a snapshot copy, never opened in place."""
     _seed(root / "capture" / "beta-a" / "obs.db", "Read")
     space = tmp_path / "space"
-    _seed(space / "obs.db", "Read")
+    _seed(space / "obs.db", "Bash")  # foreign rows
     (space / CAP.BINDING).write_text(json.dumps(
         {"client": "beta-a", "root": str(root.resolve())}))
     (space / "obs.db-wal").write_bytes(b"wal")
     (space / "obs.db-shm").write_bytes(b"shm")
-    def boom(*a, **k):
-        raise OSError("replace failed")
-    monkeypatch.setattr(CAP.os, "replace", boom)
-    with pytest.raises(OSError):
+    with pytest.raises(CommonsError):
         CAP.cache_sync(root, "beta-a", space)
     assert (space / "obs.db-wal").read_bytes() == b"wal"
     assert (space / "obs.db-shm").read_bytes() == b"shm"
-    assert len(CAP.dump(space / "obs.db")) == 3
 
 
 def test_hook_failure_leaves_durable_record(root, tmp_path, monkeypatch):
@@ -217,9 +218,11 @@ def test_cache_sync_after_capture_prune_still_syncs(root, tmp_path):
     assert len(CAP.dump(cap)) == 2  # capture pruned the old row
     r = _cli_cache_sync(root, "beta-a", space)
     assert r.returncode == 0, r.stdout
-    assert CAP.dump(space / "obs.db") == CAP.dump(cap)
+    # append-only: the pruned row stays in the space, the watermark holds
+    assert len(CAP.dump(space / "obs.db")) == 3
+    assert len(CAP.dump(cap)) == 2
     bound = json.loads((space / CAP.BINDING).read_text())
-    assert bound["synced_max_id"] == 2
+    assert bound["synced_max_id"] == 3
     assert bound["synced_max_ts"] == "2026-12-30T00:00:00Z"
 
 
@@ -255,4 +258,7 @@ def test_cache_sync_legacy_binding_without_watermark_unsticks(root, tmp_path):
     assert len(CAP.dump(cap)) == 2
     r = _cli_cache_sync(root, "beta-a", space)
     assert r.returncode == 0, r.stdout
-    assert CAP.dump(space / "obs.db") == CAP.dump(cap)
+    assert len(CAP.dump(space / "obs.db")) == 3  # nothing erased, ever
+    r = _cli_cache_sync(root, "beta-a", space)  # and it stays unstuck
+    assert r.returncode == 0, r.stdout
+    assert len(CAP.dump(space / "obs.db")) == 3

@@ -26,11 +26,18 @@ be born by mistake, and permanent rules require the owner signature.
 `repo-add`, plus `capture <event>` (the capture hook) and `mcp` (the local
 MCP server).
 
-`cache-sync --client <name> --space <dir>` rebuilds `<space>/obs.db` from
-`capture/<client>/obs.db`: the space database is a cache of that client's
-capture, and the command replaces it wholesale. It refuses, without
-touching the destination, when the client has no capture or when the
-destination holds observations that did not come from that capture.
+`cache-sync --client <name> --space <dir>` appends the rows of
+`capture/<client>/obs.db` to `<space>/obs.db`. It only ever adds rows: it
+never replaces or deletes the space database, capture ids are preserved,
+and rows already synced stay in the space even after the capture prunes
+them. The sync watermark lives inside the space database, written in the
+same transaction as the rows it covers; the binding file next to the
+database is a mirror of it. The command refuses, without touching the
+destination, when the root is not a Commons root, the client is not
+registered with `sink=commons`, the client has no capture, or the
+destination has no binding mark, a divergent mark, or observations that
+did not come from that capture. A failed capture hook leaves the payload
+in `capture/failed/` for replay and never blocks the agent.
 
 ## Author
 

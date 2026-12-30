@@ -6,10 +6,12 @@ import json
 import sys
 from pathlib import Path
 
-from . import config as C
-from . import writer as W
-from .api import Commons, Identity
 from .errors import CommonsError, ok
+
+# config, writer and api are imported inside main(), after the platform
+# refusal: they pull fsafe, whose POSIX-only flags must never load on a
+# platform Commons does not support. The console entry point imports this
+# module, so nothing above main() may reach fsafe.
 
 
 def _out(env: dict) -> int:
@@ -17,7 +19,8 @@ def _out(env: dict) -> int:
     return 0 if env.get("ok") else 1
 
 
-def _cm(a, via="cli") -> Commons:
+def _cm(a, via="cli"):
+    from .api import Commons, Identity
     ident = Identity.from_storage(a.storage) if getattr(a, "storage", None) else None
     return Commons(a.root, ident, via=via, human=bool(getattr(a, "human", False)))
 
@@ -27,6 +30,8 @@ def main(argv=None) -> int:
         return _out(CommonsError(
             "commons_unsupported",
             f"Conscio Commons is Linux only (this platform: {sys.platform})").to_dict())
+    from . import config as C
+    from . import writer as W
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "capture":
         from .capture import hook_main
