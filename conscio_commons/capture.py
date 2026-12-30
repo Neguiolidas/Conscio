@@ -143,6 +143,16 @@ def _full_rows(db_path: Path) -> list[tuple]:
         conn.close()
 
 
+def _full_rows_with_id(db_path: Path) -> list[tuple]:
+    conn = obsstore.connect(db_path)
+    try:
+        return conn.execute(
+            "SELECT id, tool, project, agent, session_id, ts, in_h, out_h, in_n,"
+            " out_n, truncated FROM observations ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
 def _full_rows_snapshot(db_path: Path) -> list[tuple]:
     """Read via a copy so checking never touches live -wal/-shm sidecars."""
     import tempfile
@@ -153,25 +163,28 @@ def _full_rows_snapshot(db_path: Path) -> list[tuple]:
             side = Path(str(db_path) + sfx)
             if side.is_file():
                 shutil.copyfile(side, str(snap) + sfx)
-        return _full_rows(snap)
+        return _full_rows_with_id(snap)
 
 
 BINDING = ".obs.db.commons-binding.json"
 
 
-def _check_binding(space: Path, root: Path, client: str) -> None:
+def _check_binding(space: Path, root: Path, client: str) -> dict:
     mark = space / BINDING
     if not mark.is_file():
-        return
+        return {}
     try:
         bound = json.loads(mark.read_text())
     except (OSError, ValueError):
+        bound = {}
+    if not isinstance(bound, dict):
         bound = {}
     if bound.get("client") != client or bound.get("root") != str(Path(root).resolve()):
         raise CommonsError("exists",
                            f"{space} is bound to client {bound.get('client')!r} of "
                            f"{bound.get('root')!r}, not {client!r} of {root}; refusing "
                            "to replace its cache", field="client")
+    return bound
 
 
 def cache_sync(root: Path, client: str, space: Path) -> dict:
@@ -197,20 +210,43 @@ def cache_sync(root: Path, client: str, space: Path) -> dict:
     src = capture_dir(root, client) / "obs.db"
     space = Path(space)
     dest = space / "obs.db"
-    if dest.is_file() and not dest.is_symlink():
-        from collections import Counter
-        foreign = Counter(_full_rows_snapshot(dest)) - Counter(_full_rows(src))
-        if foreign:
-            raise CommonsError("exists",
-                               f"{dest} holds {sum(foreign.values())} observation(s) "
-                               f"that did not come from capture/{client}; refusing to "
-                               "replace it", field="space")
     if dest.is_file() and not (space / BINDING).is_file():
         raise CommonsError("exists",
                            f"{dest} exists without a Commons binding mark; refusing "
                            "to replace a space this command did not create",
                            field="space")
-    _check_binding(space, Path(root), client)
+    bound = _check_binding(space, Path(root), client)
+    if dest.is_file() and not dest.is_symlink():
+        from collections import Counter
+        # The binding carries a watermark (synced_max_id / synced_max_ts):
+        # rows at or below it were written by a previous sync of this client,
+        # so capture pruning them later must not strand the space forever.
+        # Rows above it still have to come from the capture. A legacy binding
+        # without a watermark allows only the pruned prefix: rows older than
+        # every row the capture still holds (prune evicts oldest first).
+        watermark = bound.get("synced_max_id")
+        watermark = watermark if isinstance(watermark, int) else None
+        watermark_ts = bound.get("synced_max_ts")
+        available = Counter(_full_rows(src))
+        capture_min_ts = min((row[4] for row in available), default=None)
+        foreign = 0
+        for row in _full_rows_snapshot(dest):
+            row_id, full = row[0], row[1:]
+            if available[full] > 0:
+                available[full] -= 1
+                continue
+            if watermark is not None and row_id <= watermark and (
+                    not isinstance(watermark_ts, str) or full[4] <= watermark_ts):
+                continue  # synced before, pruned from capture since
+            if watermark is None and bound and (
+                    capture_min_ts is None or full[4] < capture_min_ts):
+                continue  # legacy mark: pruned prefix of a bound cache
+            foreign += 1
+        if foreign:
+            raise CommonsError("exists",
+                               f"{dest} holds {foreign} observation(s) "
+                               f"that did not come from capture/{client}; refusing to "
+                               "replace it", field="space")
     space.mkdir(parents=True, exist_ok=True)
     tmp = space / ".obs.db.cache-sync"
     for sfx in ("", "-wal", "-shm"):
@@ -240,6 +276,12 @@ def cache_sync(root: Path, client: str, space: Path) -> dict:
         out.execute("PRAGMA journal_mode=DELETE")
     finally:
         out.close()
+    conn = obsstore.connect(tmp)
+    try:
+        synced_max_id, synced_max_ts = conn.execute(
+            "SELECT COALESCE(MAX(id), 0), COALESCE(MAX(ts), '') FROM observations").fetchone()
+    finally:
+        conn.close()
     if dest.is_file() and not dest.is_symlink():
         shutil.copyfile(dest, str(dest) + ".bak")
     os.replace(tmp, dest)
@@ -251,7 +293,9 @@ def cache_sync(root: Path, client: str, space: Path) -> dict:
         except FileNotFoundError:
             pass
     (space / BINDING).write_text(json.dumps(
-        {"client": client, "root": str(Path(root).resolve())}) + "\n")
+        {"client": client, "root": str(Path(root).resolve()),
+         "synced_max_id": int(synced_max_id), "synced_max_ts": synced_max_ts,
+         "synced_rows": n}) + "\n")
     return {"client": client, "rows": n, "space": str(space)}
 
 

@@ -195,3 +195,64 @@ def test_hook_failure_spools_payload(root, monkeypatch):
     spooled = list((root / "capture" / "failed").glob("*.json"))
     assert len(spooled) == 1
     assert "Bash" in spooled[0].read_text()
+
+
+def _set_ts(db, row_id, ts):
+    import sqlite3
+    c = sqlite3.connect(db)
+    c.execute("UPDATE observations SET ts = ? WHERE id = ?", (ts, row_id))
+    c.commit(); c.close()
+
+
+def test_cache_sync_after_capture_prune_still_syncs(root, tmp_path):
+    """Pruning the capture must not strand the space: rows already synced and
+    later pruned from capture are not foreign, so the next sync still runs."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read")
+    space = tmp_path / "space"
+    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
+    assert len(CAP.dump(space / "obs.db")) == 3
+    _set_ts(cap, 1, "2020-01-01T00:00:00")  # row ages out after being synced
+    CAP.on_event(root, "beta-a", "session-start", {"session_id": "s2"})
+    assert len(CAP.dump(cap)) == 2  # capture pruned the old row
+    r = _cli_cache_sync(root, "beta-a", space)
+    assert r.returncode == 0, r.stdout
+    assert CAP.dump(space / "obs.db") == CAP.dump(cap)
+    bound = json.loads((space / CAP.BINDING).read_text())
+    assert bound["synced_max_id"] == 2
+    assert bound["synced_max_ts"] == "2026-12-30T00:00:00Z"
+
+
+def test_cache_sync_foreign_after_prune_still_refuses(root, tmp_path):
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read")
+    space = tmp_path / "space"
+    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
+    _set_ts(cap, 1, "2020-01-01T00:00:00")
+    CAP.on_event(root, "beta-a", "session-start", {"session_id": "s2"})
+    _seed(space / "obs.db", "Bash", n=1)  # foreign row after the sync
+    before = CAP.dump(space / "obs.db")
+    r = _cli_cache_sync(root, "beta-a", space)
+    assert r.returncode != 0, r.stdout
+    assert CAP.dump(space / "obs.db") == before
+
+
+def test_cache_sync_legacy_binding_without_watermark_unsticks(root, tmp_path):
+    """A binding written before the watermark existed must not strand a space
+    whose oldest rows were pruned from the capture."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read")
+    space = tmp_path / "space"
+    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
+    _set_ts(cap, 1, "2020-01-01T00:00:00")
+    _set_ts(space / "obs.db", 1, "2020-01-01T00:00:00")
+    bound = json.loads((space / CAP.BINDING).read_text())
+    for k in list(bound):
+        if k.startswith("synced_"):
+            del bound[k]
+    (space / CAP.BINDING).write_text(json.dumps(bound))
+    CAP.on_event(root, "beta-a", "session-start", {"session_id": "s2"})
+    assert len(CAP.dump(cap)) == 2
+    r = _cli_cache_sync(root, "beta-a", space)
+    assert r.returncode == 0, r.stdout
+    assert CAP.dump(space / "obs.db") == CAP.dump(cap)

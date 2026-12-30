@@ -37,6 +37,7 @@ ALLOWED = {
     "capture.on_tool": "capture/<client>/obs.db or <space>/obs.db (the client's single sink)",
     "capture._rows": "opens capture db",
     "capture._full_rows": "opens obs db (snapshot copy for destination)",
+    "capture._full_rows_with_id": "opens obs db snapshot copy, read-only",
     "capture.cache_sync": "<space>/obs.db (cache) + .bak + binding mark; prunes capture",
     "capture.hook_main": "capture/hook-failures.log + capture/failed/ spool on failure",
     "api.Commons._submit": "queue/",
