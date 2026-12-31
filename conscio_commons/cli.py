@@ -72,8 +72,6 @@ def main(argv=None) -> int:
     im.add_argument("--space", required=True)
     ow = sub.add_parser("owner-add")
     ow.add_argument("--key-storage", required=True)
-    cl = sub.add_parser("client-set")
-    cl.add_argument("--client", required=True)
     rp = sub.add_parser("repo-add")
     rp.add_argument("--name", required=True)
     rp.add_argument("--path", required=True)
@@ -82,7 +80,7 @@ def main(argv=None) -> int:
         if a.cmd == "init":
             cfg = W.init_root(Path(a.root))
             return _out(ok({"root": a.root, "host_id": cfg.host_id}))
-        if a.cmd in ("owner-add", "client-set", "repo-add"):
+        if a.cmd in ("owner-add", "repo-add"):
             cfg = C.load(Path(a.root))
             if a.cmd == "owner-add":
                 from conscio.noosphere.keys import load_or_create_key, public_key_bytes
@@ -90,8 +88,6 @@ def main(argv=None) -> int:
                 k = "ed25519:" + public_key_bytes(load_or_create_key(a.key_storage)).hex()
                 if k not in cfg.owners:
                     cfg.owners.append(k)
-            elif a.cmd == "client-set":
-                cfg.clients[a.client] = {}
             else:
                 cfg.repos[a.name] = str(Path(a.path).resolve())
             C.save(Path(a.root), cfg)

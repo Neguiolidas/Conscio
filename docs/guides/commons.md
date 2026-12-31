@@ -22,16 +22,16 @@ be born by mistake, and permanent rules require the owner signature.
 ## Commands
 
 `init`, `write`, `sign`, `read`, `search`, `status`, `brief`, `sync`,
-`reindex`, `import-space`, `owner-add`, `client-set`, `repo-add`, plus
-`capture <event>` (the capture hook) and `mcp` (the local MCP server).
-`sync` reconciles the page index with the markdown pages. `client-set`
-records a client name in `commons.yaml`; capture does not read it.
+`reindex`, `import-space`, `owner-add`, `repo-add`, plus `capture <event>`
+(the capture hook) and `mcp` (the local MCP server). `sync` reconciles the
+page index with the markdown pages.
 
 ## Capture
 
 `capture <event>` appends tool calls and compaction events to
 `<space>/obs.db`, the same store and record shape as the stock hook. It
-reads nothing from `commons.yaml`.
+reads nothing from `commons.yaml`. A `clients:` block left in an older
+`commons.yaml` is ignored.
 
 A failed capture never blocks the agent. The hook prints the reason to
 stderr, appends one line to `capture/hook-failures.log` under the Commons
@@ -58,7 +58,12 @@ records each tool call twice.
 Set the first two yourself. An unset variable expands to an empty string,
 so the hook would write its failure log into the current directory. The
 example takes `CLAUDE_PLUGIN_DATA` from the plugin environment, as the
-other plugin hooks do.
+other plugin hooks do. If you wire these hooks into your own settings
+instead, that variable may be unset: replace `${CLAUDE_PLUGIN_DATA}/space`
+with the absolute path of your space directory. Measured with the variable
+unset, the path becomes `/space`; as an unprivileged user the hook then
+exits 0, creates nothing, and logs `PermissionError: Permission denied:
+'/space'` to `capture/hook-failures.log`.
 
 Runtime capture errors (bad JSON on stdin, a failed write) exit 0 and are
 recorded as above. A nonzero exit means the command did not run: a wrong

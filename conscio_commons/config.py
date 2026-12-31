@@ -1,4 +1,4 @@
-"""<root>/commons.yaml: owners, n_emissores_regra, verifiable repos, clients. R4.
+"""<root>/commons.yaml: owners, n_emissores_regra, verifiable repos. R4.
 
 The file must be a regular file (not a symlink), mode 0600 and owned by the user the
 writer runs as; otherwise the writer refuses to start (config_insecure). Its sha256 is
@@ -29,7 +29,6 @@ class Config:
     owners: list[str] = field(default_factory=list)
     n_emissores_regra: int = 2
     repos: dict[str, str] = field(default_factory=dict)
-    clients: dict[str, dict] = field(default_factory=dict)
     sha256: str = ""
 
 
@@ -70,20 +69,15 @@ def load(root: Path, *, strict: bool = True) -> Config:
     for k in repos:
         if not _NAME.fullmatch(k):
             raise CommonsError("config_insecure", f"bad repo name {k!r}")
-    clients = {}
-    for k, v in (d.get("clients") or {}).items():
-        if not _NAME.fullmatch(str(k)):
-            raise CommonsError("config_insecure", f"bad client {k!r}")
-        clients[str(k)] = dict(v or {})
     host_id = str(d.get("host_id") or "")
     if host_id and not _NAME.fullmatch(host_id):
         raise CommonsError("config_insecure", f"bad host_id {host_id!r}")
-    return Config(host_id, owners, n, repos, clients, hashlib.sha256(raw).hexdigest())
+    return Config(host_id, owners, n, repos, hashlib.sha256(raw).hexdigest())
 
 
 def save(root: Path, cfg: Config) -> None:
     d = {"commons_config": 1, "host_id": cfg.host_id, "owners": cfg.owners,
-         "n_emissores_regra": cfg.n_emissores_regra, "repos": cfg.repos, "clients": cfg.clients}
+         "n_emissores_regra": cfg.n_emissores_regra, "repos": cfg.repos}
     p = path(root)
     tmp = p.with_name(".commons.yaml.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)

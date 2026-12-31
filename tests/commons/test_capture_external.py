@@ -153,12 +153,12 @@ def test_compaction_records_go_to_the_space(root, tmp_path):
 
 
 def test_leftover_sink_key_is_ignored(root, tmp_path):
-    """A commons.yaml written before `sink` was removed still loads; its capture lands in the space."""
+    """A commons.yaml from before the client registry was removed still loads; its capture lands in the space."""
     from conscio_commons import config as C
-    cfg = C.load(root)
-    cfg.clients["beta-a"] = {"sink": "commons"}
-    C.save(root, cfg)
-    assert C.load(root).clients == {"beta-a": {"sink": "commons"}}
+    with (root / "commons.yaml").open("a", encoding="utf-8") as fh:  # append keeps the 0600 mode and owner
+        fh.write("clients:\n  beta-a:\n    sink: commons\n")
+    assert "sink: commons" in (root / "commons.yaml").read_text(encoding="utf-8")
+    assert C.load(root).host_id
     space = tmp_path / "space"
     p = _hook(root, "beta-a", space, PAY)
     assert p.returncode == 0 and p.stderr == "", p.stderr
