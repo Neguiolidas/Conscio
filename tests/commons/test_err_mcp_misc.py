@@ -344,3 +344,59 @@ def test_cs_diverge_still_reproduces():
     assert "page-B: duplicate source 1" in out and "labels stored: ['page-A']" in out          # (a)
     assert "queries differing: 0/" not in out and "queries differing:" in out                  # (b)
     assert "md-headings" in out and "NONE (lossy)" in out                                      # (c)
+
+
+# ── v4.13.1: an empty or blank --root refuses on every route and creates nothing ──
+def _outside(cwd, *argv, stdin=""):
+    return subprocess.run([PYEXE, "-m", "conscio_commons", *argv], input=stdin, capture_output=True, text=True,
+                          env=env_py(), cwd=str(cwd), timeout=60)
+
+
+def _assert_refused(p, cwd):
+    assert p.returncode == 1, p.stdout + p.stderr
+    env = json.loads(p.stdout)
+    assert env["ok"] is False and env["error"]["code"] == "bad_request" and env["error"]["field"] == "root", env
+    assert list(cwd.iterdir()) == []
+
+
+EMPTY_ROOT_CMDS = [["init"], ["status"], ["brief"], ["sync"], ["reindex"], ["read", "--id", "lessons/e/a"],
+                   ["search", "x"], ["owner-add", "--key-storage", "keys"],
+                   ["repo-add", "--name", "n", "--path", "."]]
+
+
+@pytest.mark.parametrize("cmd", EMPTY_ROOT_CMDS, ids=lambda c: c[0])
+def test_cli_refuses_empty_root_and_creates_nothing(tmp_path, cmd):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    _assert_refused(_outside(cwd, "--root", "", *cmd), cwd)
+
+
+def test_cli_refuses_blank_root_and_creates_nothing(tmp_path):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    _assert_refused(_outside(cwd, "--root", "   ", "init"), cwd)
+
+
+def test_cli_explicit_dot_root_still_inits(tmp_path):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    p = _outside(cwd, "--root", ".", "init")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert json.loads(p.stdout)["ok"] is True and (cwd / "commons.yaml").is_file()
+
+
+def test_mcp_refuses_empty_root_and_creates_nothing(tmp_path):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    space = tmp_path / "space"
+    _assert_refused(_outside(cwd, "mcp", "--root", "", "--storage", str(space)), cwd)
+    assert not space.exists()
+
+
+def test_mcp_explicit_dot_root_still_serves(tmp_path):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+    p = _outside(cwd, "mcp", "--root", ".", stdin=json.dumps(init) + "\n")
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout)["result"]["serverInfo"]["name"] == "conscio-commons"

@@ -86,10 +86,13 @@ def hook_main(argv: list[str]) -> int:
     except Exception as e:                       # fail open, never silent
         msg = f"commons capture: {type(e).__name__}: {e}"
         print(msg, file=sys.stderr)
-        try:  # a stderr line nobody reads is a dropped capture; keep a record
-            _log_failure(Path(a.root), a.client, a.event, msg)
-        except OSError:
-            pass  # stderr above is the last resort; never block the agent
+        if a.root.strip():  # Path("") is "."; with no root, never write a log into the cwd
+            try:  # a stderr line nobody reads is a dropped capture; keep a record
+                _log_failure(Path(a.root), a.client, a.event, msg)
+            except OSError:
+                pass  # stderr above is the last resort; never block the agent
+        else:
+            print("commons capture: no failure log written: --root is not set", file=sys.stderr)
     return 0
 
 

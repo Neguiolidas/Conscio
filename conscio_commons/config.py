@@ -36,6 +36,14 @@ def path(root: Path) -> Path:
     return Path(root) / "commons.yaml"
 
 
+def require_root(root: str | os.PathLike) -> Path:
+    """Refuse an empty or blank root: Path("") is ".", which would put the Commons in the cwd."""
+    if not str(root).strip():
+        raise CommonsError("bad_request", "--root is empty: pass the Commons folder, or '.' for the current directory",
+                           field="root")
+    return Path(root)
+
+
 def check_permissions(p: Path) -> None:
     try:
         st = os.lstat(p)

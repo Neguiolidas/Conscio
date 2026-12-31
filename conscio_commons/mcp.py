@@ -13,8 +13,10 @@ import argparse
 import json
 import sys
 
+from . import config as C
 from . import page as P
 from .api import Commons, Identity
+from .errors import CommonsError
 
 try:
     from conscio.untrusted import untrusted_envelope
@@ -141,8 +143,13 @@ def main(argv=None) -> int:
     ap.add_argument("--root", required=True)
     ap.add_argument("--storage", help="Conscio space whose instance_id is this agent's identity")
     a = ap.parse_args(argv)
+    try:
+        root = C.require_root(a.root)
+    except CommonsError as e:
+        print(json.dumps(e.to_dict(), ensure_ascii=False, indent=1))
+        return 1
     ident = Identity.from_storage(a.storage) if a.storage else None
-    srv = Server(Commons(a.root, ident, via="mcp"))
+    srv = Server(Commons(root, ident, via="mcp"))
     print(f"conscio-commons-mcp {VERSION} ready", file=sys.stderr, flush=True)
     for line in sys.stdin:
         line = line.strip()

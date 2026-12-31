@@ -222,3 +222,40 @@ def test_external_edits(cm, root, tmp_path):
     cur = cm.read("lessons/e/valida")["result"]
     assert cm.write("lessons/e/valida", cur["declarado"], cur["corpo"], expected_version=1)["ok"]
     assert "lessons/e/valida" not in cm.status()["result"]["editadas_fora"]
+
+
+# ── v4.13.1: an empty or blank --root never writes into the cwd ────────────
+def _hook_in(cwd, root, text, space=None):
+    argv = [PYEXE, "-m", "conscio_commons", "capture", "post-tool-use", "--root", root, "--client", "beta-a"]
+    if space is not None:
+        argv += ["--space", str(space)]
+    return subprocess.run(argv, input=text, capture_output=True, text=True, env=env_py(), cwd=str(cwd), timeout=60)
+
+
+@pytest.mark.parametrize("root", ["", "   ", "\t"])
+def test_capture_failure_with_blank_root_writes_no_log(tmp_path, root):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    p = _hook_in(cwd, root, "not json")
+    assert p.returncode == 0
+    assert "commons capture: JSONDecodeError" in p.stderr
+    assert "no failure log written: --root is not set" in p.stderr
+    assert list(cwd.iterdir()) == []
+
+
+def test_capture_success_with_empty_root_lands_in_space(tmp_path):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    space = tmp_path / "space"
+    p = _hook_in(cwd, "", json.dumps(PAY), space)
+    assert p.returncode == 0 and p.stderr == "", p.stderr
+    assert count(space / "obs.db") == 1
+    assert list(cwd.iterdir()) == []
+
+
+def test_capture_failure_with_explicit_dot_root_still_logs(tmp_path):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    p = _hook_in(cwd, ".", "not json")
+    assert p.returncode == 0 and "no failure log" not in p.stderr
+    assert "beta-a post-tool-use" in (cwd / "capture" / "hook-failures.log").read_text()

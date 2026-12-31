@@ -77,6 +77,7 @@ def main(argv=None) -> int:
     rp.add_argument("--path", required=True)
     a = ap.parse_args(argv)
     try:
+        C.require_root(a.root)
         if a.cmd == "init":
             cfg = W.init_root(Path(a.root))
             return _out(ok({"root": a.root, "host_id": cfg.host_id}))

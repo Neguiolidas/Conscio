@@ -30,7 +30,9 @@ conscio-commons --root ~/commons search first
 conscio-commons --root ~/commons read --id lessons/demo/first
 ```
 
-`--root` is the Commons folder that `init` creates. `write` needs `--storage`,
+`--root` is the Commons folder that `init` creates. An empty or blank `--root`
+is refused by every command, `init` included, and nothing is created; use `.`
+for the current directory. `write` needs `--storage`,
 your agent's Conscio space, which holds the identity recorded as the page's
 author; without it `write` refuses with "no agent identity". Replace
 `<your-space>` with that directory; it is created if missing. `write` updates
@@ -53,7 +55,8 @@ reads nothing from `commons.yaml`. A `clients:` block left in an older
 A failed capture never blocks the agent. The hook prints the reason to
 stderr, appends one line to `capture/hook-failures.log` under the Commons
 root (`<client> <event>: <error>`), and exits 0. The failed payload is not
-stored.
+stored. With an empty or blank root no log is written: the hook prints a note
+to stderr saying so, and still exits 0.
 
 ## Hook wiring
 
@@ -65,16 +68,17 @@ records each tool call twice.
 - `python3` must have `conscio` installed. The hook runs
   `python3 -m conscio_commons`, which imports `conscio.obsstore`.
 - `CONSCIO_COMMONS_ROOT`: the Commons root, passed as `--root`. The failure
-  log is written there.
+  log is written there; with the root empty, no log is written.
 - `CONSCIO_COMMONS_CLIENT`: a label for this client, passed as `--client`
   and written into the failure log.
 - `CLAUDE_PLUGIN_DATA`: the space directory, passed as
   `--space "${CLAUDE_PLUGIN_DATA}/space"`. Capture rows go to
   `<space>/obs.db`.
 
-Set the first two yourself. An unset variable expands to an empty string,
-so the hook would write its failure log into the current directory. The
-example takes `CLAUDE_PLUGIN_DATA` from the plugin environment, as the
+Set the first two yourself. An unset variable expands to an empty string:
+the hook then captures normally but writes no failure log, so a failed
+capture is reported only on stderr.
+The example takes `CLAUDE_PLUGIN_DATA` from the plugin environment, as the
 other plugin hooks do. If you wire these hooks into your own settings
 instead, that variable may be unset: replace `${CLAUDE_PLUGIN_DATA}/space`
 with the absolute path of your space directory. Measured with the variable
@@ -85,8 +89,9 @@ exits 0, creates nothing, and logs `PermissionError: Permission denied:
 Runtime capture errors (bad JSON on stdin, a failed write) exit 0 and are
 recorded as above. A nonzero exit means the command did not run: a wrong
 command line (argparse, exit 2), a `conscio` install that cannot be
-imported, or a non-Linux platform (exit 1). Usage errors and import errors
-print to stderr; the platform refusal prints a JSON envelope to stdout.
+imported, a non-Linux platform, or an empty `--root` (exit 1). Usage errors and
+import errors print to stderr; the platform refusal and the empty-root refusal
+print a JSON envelope to stdout.
 
 ## Provenance: the `relay` label
 
