@@ -1,0 +1,82 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/conscio_awareness.py\" --storage \"${CLAUDE_PLUGIN_DATA}/space\""
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/conscio_deepminer.py\" session-start --obsstore \"${CLAUDE_PLUGIN_ROOT}/hooks/conscio_obsstore.py\" --storage \"${CLAUDE_PLUGIN_DATA}/space\""
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/conscio_wake.py\" codex_session_start --storage \"${CLAUDE_PLUGIN_DATA}/space\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m conscio_commons capture post-tool-use --root \"${CONSCIO_COMMONS_ROOT}\" --client \"${CONSCIO_COMMONS_CLIENT}\" --space \"${CLAUDE_PLUGIN_DATA}/space\""
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m conscio_commons capture post-tool-use-failure --root \"${CONSCIO_COMMONS_ROOT}\" --client \"${CONSCIO_COMMONS_CLIENT}\" --space \"${CLAUDE_PLUGIN_DATA}/space\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/conscio_wake.py\" stop --storage \"${CLAUDE_PLUGIN_DATA}/space\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/conscio_honesty.py\" --storage \"${CLAUDE_PLUGIN_DATA}/space\" --honesty \"${CLAUDE_PLUGIN_ROOT}/hooks/conscio_honesty_pkg\" --obsstore \"${CLAUDE_PLUGIN_ROOT}/hooks/conscio_obsstore.py\""
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m conscio_commons capture pre-compact --root \"${CONSCIO_COMMONS_ROOT}\" --client \"${CONSCIO_COMMONS_CLIENT}\" --space \"${CLAUDE_PLUGIN_DATA}/space\""
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -m conscio_commons capture post-compact --root \"${CONSCIO_COMMONS_ROOT}\" --client \"${CONSCIO_COMMONS_CLIENT}\" --space \"${CLAUDE_PLUGIN_DATA}/space\""
+          }
+        ]
+      }
+    ]
+  }
+}
