@@ -19,6 +19,23 @@ paths, and ships no network transport, remote endpoint, pairing flow, or
 push command. The threat model is accident, not adversary: a rule cannot
 be born by mistake, and permanent rules require the owner signature.
 
+## First run
+
+```bash
+conscio-commons --root ~/commons init
+echo "First page body." > ~/first.md
+conscio-commons --root ~/commons --storage <your-space> write --id lessons/demo/first \
+  --fields '{"titulo": "First page", "origem": "agent"}' --corpo-file ~/first.md --create
+conscio-commons --root ~/commons search first
+conscio-commons --root ~/commons read --id lessons/demo/first
+```
+
+`--root` is the Commons folder that `init` creates. `write` needs `--storage`,
+your agent's Conscio space, which holds the identity recorded as the page's
+author; without it `write` refuses with "no agent identity". Replace
+`<your-space>` with that directory; it is created if missing. `write` updates
+the search index itself, so a new page needs no `sync`.
+
 ## Commands
 
 `init`, `write`, `sign`, `read`, `search`, `status`, `brief`, `sync`,
