@@ -423,3 +423,64 @@ def test_mcp_dot_root_still_serves(tmp_path):
     p = _outside(cwd, "mcp", "--root", ".", stdin=json.dumps(init) + "\n")
     assert p.returncode == 0, p.stderr
     assert json.loads(p.stdout)["result"]["serverInfo"]["name"] == "conscio-commons"
+
+
+# ── 4.13.1: a repo name load() would refuse never reaches commons.yaml ─────
+@pytest.mark.parametrize("name", ["", "   ", "bad name", "x/y", "a" * 65, "nome-ç"])
+def test_bad_repo_name_refused_and_config_untouched(root, tmp_path, name):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    before = (root / "commons.yaml").read_bytes()
+    p = _outside(cwd, "--root", str(root), "repo-add", "--name", name, "--path", ".")
+    env = json.loads(p.stdout)
+    assert p.returncode == 1 and env["ok"] is False, p.stdout
+    assert env["error"]["code"] == "bad_request" and env["error"]["field"] == "name", env
+    assert (root / "commons.yaml").read_bytes() == before
+    assert json.loads(_outside(cwd, "--root", str(root), "status").stdout)["ok"] is True
+    assert json.loads(_outside(cwd, "--root", str(root), "owner-add",
+                               "--key-storage", str(tmp_path / "keys")).stdout)["ok"] is True
+    assert list(cwd.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["repo-1", "a", "a.b_c-d", "x" * 64])
+def test_valid_repo_name_saved_and_following_command_works(root, tmp_path, name):
+    from conscio_commons import config as C
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    p = _outside(cwd, "--root", str(root), "repo-add", "--name", name, "--path", ".")
+    assert json.loads(p.stdout)["ok"] is True, p.stdout
+    assert name in C.load(root).repos
+    assert json.loads(_outside(cwd, "--root", str(root), "owner-add",
+                               "--key-storage", str(tmp_path / "keys")).stdout)["ok"] is True
+
+
+def test_save_refuses_invalid_fields_before_touching_file(root):
+    from dataclasses import replace
+
+    from conscio_commons import config as C
+    before = (root / "commons.yaml").read_bytes()
+    cfg = C.load(root)
+    for bad in (replace(cfg, host_id="bad id"), replace(cfg, owners=["nope"]), replace(cfg, n_emissores_regra=1)):
+        with pytest.raises(E.CommonsError) as e:
+            C.save(root, bad)
+        assert e.value.code == "bad_request", e.value.code
+    assert (root / "commons.yaml").read_bytes() == before
+    assert not (root / ".commons.yaml.tmp").exists()
+
+
+def test_hand_edited_bad_repo_name_is_refused_and_removing_it_recovers(root, tmp_path):
+    """The 4.13.0 state: a bad key already in commons.yaml. Removing that key by hand recovers."""
+    import yaml
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    y = root / "commons.yaml"
+    d = yaml.safe_load(y.read_bytes())
+    d["repos"] = {"": "/somewhere"}
+    y.write_text(yaml.safe_dump(d, sort_keys=True, allow_unicode=True))      # truncates in place: mode 0600 kept
+    env = json.loads(_outside(cwd, "--root", str(root), "owner-add", "--key-storage", str(tmp_path / "keys")).stdout)
+    assert env["error"]["code"] == "config_insecure", env
+    d = yaml.safe_load(y.read_bytes())
+    del d["repos"][""]
+    y.write_text(yaml.safe_dump(d, sort_keys=True, allow_unicode=True))
+    assert oct(os.stat(y).st_mode & 0o777) == "0o600"
+    assert json.loads(_outside(cwd, "--root", str(root), "owner-add", "--key-storage", str(tmp_path / "keys")).stdout)["ok"] is True

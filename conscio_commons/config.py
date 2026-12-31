@@ -77,6 +77,23 @@ def check_permissions(p: Path) -> None:
         raise CommonsError("config_insecure", f"{p} has mode {stat.S_IMODE(st.st_mode):o}; must be 0600")
 
 
+def problem(cfg: Config) -> tuple[str, str] | None:
+    """The first reason load() would refuse this config, as (field, message); None if it is valid.
+    load() and save() both use it, so no command can write a config that load() then refuses."""
+    for o in cfg.owners:
+        if not KEY_RE.fullmatch(o):
+            return "owner", f"bad owner key {o!r}"
+    n = cfg.n_emissores_regra
+    if not isinstance(n, int) or isinstance(n, bool) or n < 2:
+        return "n_emissores_regra", "n_emissores_regra must be an int >= 2"
+    for name in cfg.repos:
+        if not _NAME.fullmatch(name):
+            return "name", f"bad repo name {name!r}: use 1-64 letters, digits, '.', '_' or '-'"
+    if cfg.host_id and not _NAME.fullmatch(cfg.host_id):
+        return "host_id", f"bad host_id {cfg.host_id!r}"
+    return None
+
+
 def load(root: Path, *, strict: bool = True) -> Config:
     p = path(root)
     if strict:
@@ -86,24 +103,21 @@ def load(root: Path, *, strict: bool = True) -> Config:
         d = yaml.safe_load(raw) or {}
     except yaml.YAMLError as e:
         raise CommonsError("config_insecure", f"commons.yaml is not valid YAML: {e}") from None
-    owners = [str(x) for x in (d.get("owners") or [])]
-    for o in owners:
-        if not KEY_RE.fullmatch(o):
-            raise CommonsError("config_insecure", f"bad owner key {o!r}")
-    n = d.get("n_emissores_regra", 2)
-    if not isinstance(n, int) or isinstance(n, bool) or n < 2:
-        raise CommonsError("config_insecure", "n_emissores_regra must be an int >= 2")
-    repos = {str(k): str(v) for k, v in (d.get("repos") or {}).items()}
-    for k in repos:
-        if not _NAME.fullmatch(k):
-            raise CommonsError("config_insecure", f"bad repo name {k!r}")
-    host_id = str(d.get("host_id") or "")
-    if host_id and not _NAME.fullmatch(host_id):
-        raise CommonsError("config_insecure", f"bad host_id {host_id!r}")
-    return Config(host_id, owners, n, repos, hashlib.sha256(raw).hexdigest())
+    cfg = Config(host_id=str(d.get("host_id") or ""),
+                 owners=[str(x) for x in (d.get("owners") or [])],
+                 n_emissores_regra=d.get("n_emissores_regra", 2),
+                 repos={str(k): str(v) for k, v in (d.get("repos") or {}).items()},
+                 sha256=hashlib.sha256(raw).hexdigest())
+    found = problem(cfg)
+    if found:
+        raise CommonsError("config_insecure", found[1])
+    return cfg
 
 
 def save(root: Path, cfg: Config) -> None:
+    found = problem(cfg)
+    if found:  # refused before the file is touched: a config load() would reject is never written
+        raise CommonsError("bad_request", found[1], field=found[0])
     d = {"commons_config": 1, "host_id": cfg.host_id, "owners": cfg.owners,
          "n_emissores_regra": cfg.n_emissores_regra, "repos": cfg.repos}
     p = path(root)
