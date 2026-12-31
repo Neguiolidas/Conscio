@@ -39,7 +39,8 @@ destination has no binding mark, a divergent mark, or observations that
 did not come from that capture. A binding mirror left behind the
 in-database mark by a crash between the database commit and the mirror
 write is accepted only when the space already holds the rows the mark
-covers; an inflated mark without those rows refuses as divergent.
+covers and coverage reaches the mark itself in the space or the
+capture; an inflated mark without that proof refuses as divergent.
 A failed capture hook leaves the payload
 in `capture/failed/` for replay and never blocks the agent.
 

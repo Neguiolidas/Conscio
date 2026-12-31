@@ -320,16 +320,19 @@ def _check_mirror(capture: dict[int, tuple], space_rows: dict[int, tuple],
     The mirror is written after the database commit, so it can lag the
     in-database mark only when a crash fell between the two writes. That
     lag is accepted only with proof the transaction really committed:
-    every capture row the mark covers beyond the mirror is already in the
-    space, and the space shows the append (a row past the mirror, more
-    rows than the mirror counted, or the mark still present in the
-    capture). An inflated mark has no such proof: the rows it claims to
-    cover are in neither the space nor, after pruning, the capture, and
-    accepting it would let those rows be pruned unsynced. A mirror ahead
-    of the mark is never legitimate, because the mirror is written last
-    and the mark only advances. A legacy binding without a mirror mark
-    is treated as a mirror at zero, so a migration that crashed before
-    rewriting it needs the same proof.
+    every capture row the mark covers beyond the mirror is already in
+    the space, and coverage reaches the mark itself: the space holds a
+    row at the mark, or the capture still reaches at least the mark, so
+    every row up to the mark that exists is already accounted for. Some
+    append past the mirror is not enough, because a legitimate lag with
+    the covered rows pruned from the capture would otherwise prove any
+    larger mark. An inflated mark beyond both the space and the capture
+    has no such proof, and accepting it would let rows it claims to
+    cover be pruned unsynced. A mirror ahead of the mark is never
+    legitimate, because the mirror is written last and the mark only
+    advances. A legacy binding without a mirror mark is treated as a
+    mirror at zero, so a migration that crashed before rewriting it
+    needs the same proof.
     """
     synced = watermark["synced_max_capture_id"]
     explicit_from = watermark["explicit_from_id"]
@@ -365,13 +368,8 @@ def _check_mirror(capture: dict[int, tuple], space_rows: dict[int, tuple],
             in_space[capture[cid]] -= 1
         else:
             uncovered.append(cid)
-    bound_rows = bound.get("synced_rows")
-    appended = (any(sid > mirror for sid in space_rows)
-                or (isinstance(bound_rows, int)
-                    and not isinstance(bound_rows, bool)
-                    and len(space_rows) > bound_rows)
-                or synced <= capture_max)
-    if uncovered or not appended:
+    reaches_mark = synced <= max(capture_max, max(space_rows, default=0))
+    if uncovered or not reaches_mark:
         raise CommonsError(
             "exists",
             f"{dest} in-database mark {synced} diverges from its binding "

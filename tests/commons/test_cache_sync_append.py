@@ -376,3 +376,89 @@ def test_binding_mirror_ahead_of_watermark_refuses_untouched(root, tmp_path):
         CAP.cache_sync(root, "beta-a", space)
     assert dest.read_bytes() == dest_before
     assert (space / CAP.BINDING).read_bytes() == binding_before
+
+
+def test_inflated_mark_beyond_space_and_capture_after_prune_refuses(root, tmp_path):
+    """A legitimate crash lag (mirror 3, mark 5, space rows 1 to 5, capture
+    rows 4 and 5 pruned) does not prove an inflated mark: coverage must
+    reach the mark itself, so 999 refuses untouched instead of being
+    accepted on the strength of some append past the mirror."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read")
+    space = tmp_path / "space"
+    CAP.cache_sync(root, "beta-a", space)
+    dest = space / "obs.db"
+    stale_binding = (space / CAP.BINDING).read_bytes()  # mirror says 3
+    _seed(cap, "Bash", n=2, start=3)  # capture ids 4, 5
+    CAP.cache_sync(root, "beta-a", space)
+    assert _ids(dest) == [1, 2, 3, 4, 5]
+    assert _watermark(dest)["synced_max_capture_id"] == 5
+    (space / CAP.BINDING).write_bytes(stale_binding)  # crash before mirror
+    conn = sqlite3.connect(cap)  # capture prunes the covered rows
+    conn.execute("DELETE FROM observations WHERE id IN (4, 5)")
+    conn.execute("DELETE FROM obs_fts WHERE rowid IN (4, 5)")
+    conn.commit(); conn.close()
+    conn = sqlite3.connect(dest)  # inflate the mark past space and capture
+    conn.execute("UPDATE commons_cache_sync SET synced_max_capture_id = 999")
+    conn.commit(); conn.close()
+    dest_before = dest.read_bytes()
+    binding_before = (space / CAP.BINDING).read_bytes()
+    with pytest.raises(CommonsError):
+        CAP.cache_sync(root, "beta-a", space)
+    assert dest.read_bytes() == dest_before
+    assert (space / CAP.BINDING).read_bytes() == binding_before
+    assert _ids(dest) == [1, 2, 3, 4, 5]
+    assert _watermark(dest)["synced_max_capture_id"] == 999
+    assert json.loads((space / CAP.BINDING).read_text())["synced_max_id"] == 3
+
+
+def test_legacy_crash_mark_above_space_max_reached_by_capture(root, tmp_path):
+    """Legacy renumbered rows can leave the mark above the highest space
+    id: a migration that crashed before rewriting the legacy binding is
+    still accepted when the capture reaches past the mark and every row
+    the mark covers is already in the space by content."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read", n=5)
+    conn = sqlite3.connect(cap)
+    conn.execute("DELETE FROM observations WHERE id = 1")
+    conn.execute("DELETE FROM obs_fts WHERE rowid = 1")
+    conn.commit(); conn.close()
+    space = tmp_path / "space"
+    _seed(space / "obs.db", "Read", n=4, start=1)  # contents of capture 2 to 5
+    legacy_binding = json.dumps(
+        {"client": "beta-a", "root": str(root.resolve())}) + "\n"
+    (space / CAP.BINDING).write_text(legacy_binding)
+    CAP.cache_sync(root, "beta-a", space)  # migration seeds the mark at 5
+    dest = space / "obs.db"
+    assert _ids(dest) == [1, 2, 3, 4]
+    assert _watermark(dest)["synced_max_capture_id"] == 5
+    (space / CAP.BINDING).write_text(legacy_binding)  # crash before mirror
+    conn = sqlite3.connect(cap)  # capture prunes the mark row itself
+    conn.execute("DELETE FROM observations WHERE id = 5")
+    conn.execute("DELETE FROM obs_fts WHERE rowid = 5")
+    conn.commit(); conn.close()
+    _seed(cap, "Bash", n=1, start=5)  # capture id 6 is new
+    result = CAP.cache_sync(root, "beta-a", space)
+    assert result["added"] == 1
+    assert _ids(dest) == [1, 2, 3, 4, 6]
+    assert _watermark(dest)["synced_max_capture_id"] == 6
+
+
+def test_malformed_binding_mirror_refuses_untouched(root, tmp_path):
+    """A mirror mark that is not a non-negative integer is divergent:
+    refuse without touching the destination or the binding."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read")
+    space = tmp_path / "space"
+    CAP.cache_sync(root, "beta-a", space)
+    dest = space / "obs.db"
+    dest_before = dest.read_bytes()
+    for bad in ("3", -1, True, 3.5):
+        bound = json.loads((space / CAP.BINDING).read_text())
+        bound["synced_max_id"] = bad
+        (space / CAP.BINDING).write_text(json.dumps(bound) + "\n")
+        binding_before = (space / CAP.BINDING).read_bytes()
+        with pytest.raises(CommonsError):
+            CAP.cache_sync(root, "beta-a", space)
+        assert dest.read_bytes() == dest_before
+        assert (space / CAP.BINDING).read_bytes() == binding_before
