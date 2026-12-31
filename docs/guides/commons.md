@@ -30,9 +30,12 @@ conscio-commons --root ~/commons search first
 conscio-commons --root ~/commons read --id lessons/demo/first
 ```
 
-`--root` is the Commons folder that `init` creates. An empty or blank `--root`
-is refused by every command, `init` included, and nothing is created; use `.`
-for the current directory. `write` needs `--storage`,
+`--root` is the Commons folder that `init` creates. Every path argument
+(`--root`, `--storage`, `--key-storage`, `--space`, `--path`, `--corpo-file`,
+and the file in `--fields @FILE`) refuses an empty or blank value: every command
+except the capture hook exits 1 with a `bad_request` error that names the flag,
+and creates nothing. Omit an optional argument to leave it unset; `.` is the
+current directory and is always valid. `write` needs `--storage`,
 your agent's Conscio space, which holds the identity recorded as the page's
 author; without it `write` refuses with "no agent identity". Replace
 `<your-space>` with that directory; it is created if missing. `write` updates
@@ -55,8 +58,10 @@ reads nothing from `commons.yaml`. A `clients:` block left in an older
 A failed capture never blocks the agent. The hook prints the reason to
 stderr, appends one line to `capture/hook-failures.log` under the Commons
 root (`<client> <event>: <error>`), and exits 0. The failed payload is not
-stored. With an empty or blank root no log is written: the hook prints a note
-to stderr saying so, and still exits 0.
+stored. With an empty or blank root no log is written: the hook prints a note to
+stderr saying the root is empty or not set, and still exits 0. A blank `--space`
+counts as missing: the hook reports `capture needs --space`, logs it only if the
+root is set, and exits 0.
 
 ## Hook wiring
 
@@ -82,16 +87,17 @@ The example takes `CLAUDE_PLUGIN_DATA` from the plugin environment, as the
 other plugin hooks do. If you wire these hooks into your own settings
 instead, that variable may be unset: replace `${CLAUDE_PLUGIN_DATA}/space`
 with the absolute path of your space directory. Measured with the variable
-unset, the path becomes `/space`; as an unprivileged user the hook then
-exits 0, creates nothing, and logs `PermissionError: Permission denied:
-'/space'` to `capture/hook-failures.log`.
+unset and `CONSCIO_COMMONS_ROOT` set, the path becomes `/space`; as an
+unprivileged user the hook then exits 0, creates nothing, and logs
+`PermissionError: Permission denied: '/space'` to `capture/hook-failures.log`.
+With the root unset as well, the hook logs nothing.
 
 Runtime capture errors (bad JSON on stdin, a failed write) exit 0 and are
 recorded as above. A nonzero exit means the command did not run: a wrong
 command line (argparse, exit 2), a `conscio` install that cannot be
-imported, a non-Linux platform, or an empty `--root` (exit 1). Usage errors and
-import errors print to stderr; the platform refusal and the empty-root refusal
-print a JSON envelope to stdout.
+imported, a non-Linux platform, or a blank path argument (exit 1). Usage errors
+and import errors print to stderr; the platform refusal and the blank-path
+refusal print a JSON envelope to stdout.
 
 ## Provenance: the `relay` label
 

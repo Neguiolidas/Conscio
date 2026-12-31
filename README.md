@@ -24,7 +24,7 @@ measurement, not assertion. Local-first with a small core
 (`numpy`, plus `cryptography` for signed noosphere artifacts; storage is stdlib `sqlite3`).
 
 
-**Latest release — `v4.13.1` "Empty Commons root stays out of the current directory":** fixes the Commons capture hook and CLI so an empty `--root` no longer writes into the current directory: the hook still captures, a failed capture writes no log file, and every command refuses an empty root. The v4.13.0 Commons surface is otherwise unchanged: local-only and Linux only, no LLM call, no socket in the tested paths, and no network transport, remote endpoint, pairing flow, or push command.
+**Latest release — `v4.13.1` "Blank path arguments stay out of the current directory":** fixes the Commons CLI and capture hook so a blank path argument (`--root`, `--storage`, `--key-storage`, `--space`, `--path`, `--corpo-file`) no longer touches the current directory, including the signing key that `sign` and `owner-add` wrote there. Every command except the capture hook refuses a blank path with an error; the hook keeps capturing and writes no log file when the root is blank. The v4.13.0 Commons surface is otherwise unchanged: local-only and Linux only, no LLM call, no socket in the tested paths, and no network transport, remote endpoint, pairing flow, or push command.
 
 See [CHANGELOG](CHANGELOG.md) for details.
 

@@ -9,16 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [4.13.1] - 2026-12-31 — Empty Commons root stays out of the current directory
+## [4.13.1] - 2026-12-31 — Blank Commons path arguments stay out of the current directory
 
 ### Fixed
-- **Empty `--root` wrote into the current directory.** The capture hook example
-  passes `--root "${CONSCIO_COMMONS_ROOT}"`. With that variable unset the root was
-  empty, `Path("")` is `.`, and a failed capture wrote `capture/hook-failures.log`
-  into the user's project; `init` with an empty root built a Commons there. Now a
-  capture with an empty or blank root writes no failure log (the reason and a note
-  go to stderr, exit 0), and every other command and `mcp` refuse an empty or blank
-  `--root` with a `bad_request` error, creating nothing. An explicit `.` still works.
+- **Blank path arguments wrote into the current directory.** `Path("")` is `.`, so an
+  empty or blank value for a path argument pointed at the cwd. Measured on 4.13.0:
+  `sign --key-storage ""` and `owner-add --key-storage ""` wrote the private signing
+  key `noosphere_ed25519.key` into the current directory (`sign` then failed with
+  `unauthorized`, after the key was written); `--storage " "` created `" "/instance.json`
+  there, and `mcp --storage " "` did so at startup; the capture hook with `--space " "`
+  created `" "/obs.db`; `repo-add --path ""` registered the cwd as a verifiable repo;
+  `import-space --space ""` read the cwd's `content_store.db`; `write --corpo-file ""`
+  and `write --fields @` failed with `io_error`; `init` with an empty `--root` built a
+  Commons in the cwd; the capture hook with `CONSCIO_COMMONS_ROOT` unset wrote
+  `capture/hook-failures.log` there. Now every command except the capture hook refuses
+  a blank `--root`, `--storage`, `--key-storage`, `--space`, `--path`, `--corpo-file`
+  or `--fields @FILE` with a `bad_request` error that names the flag, and creates
+  nothing. The capture hook treats a blank `--space` as missing and a blank root as
+  unset: it still exits 0, prints the reason, and logs only when a root is set.
+- **Explicit empty `--storage` is refused.** It used to mean "no identity" by accident
+  of truthiness. Omit the flag for no identity.
+- An explicit `.` and every omitted optional argument behave as before.
 
 ## [4.13.0] - 2026-12-31 — Commons: shared memory between agents (local)
 
