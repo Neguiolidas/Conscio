@@ -49,13 +49,12 @@ def _ids(db: Path) -> list[int]:
         conn.close()
 
 
-def _watermark(db: Path) -> dict | None:
+def _watermark(db: Path) -> dict:
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
         tables = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}
-        if "commons_cache_sync" not in tables:
-            return None
+        assert "commons_cache_sync" in tables, tables
         row = conn.execute(
             "SELECT client, root, synced_max_capture_id FROM commons_cache_sync").fetchall()
         assert len(row) == 1, row
@@ -281,3 +280,99 @@ def test_perf_test_outside_blocking_gates():
         assert "test_perf.py" in text and "continue" in text, name
     ci = (HERE / ".github" / "workflows" / "ci.yml").read_text()
     assert "continue-on-error: true" in ci  # perf runs, never blocks
+
+
+def test_inflated_watermark_divergent_from_binding_refuses_untouched(root, tmp_path):
+    """In-database mark inflated past the binding mirror (999 against a
+    mirror saying 10) is a divergent mark: refuse without touching the
+    destination database or the binding, even with a new capture row."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read", n=10)
+    space = tmp_path / "space"
+    CAP.cache_sync(root, "beta-a", space)
+    dest = space / "obs.db"
+    assert json.loads((space / CAP.BINDING).read_text())["synced_max_id"] == 10
+    conn = sqlite3.connect(dest)
+    conn.execute("UPDATE commons_cache_sync SET synced_max_capture_id = 999")
+    conn.commit(); conn.close()
+    _seed(cap, "Bash", n=1, start=10)  # capture id 11 is new
+    dest_before = dest.read_bytes()
+    binding_before = (space / CAP.BINDING).read_bytes()
+    with pytest.raises(CommonsError):
+        CAP.cache_sync(root, "beta-a", space)
+    assert dest.read_bytes() == dest_before
+    assert (space / CAP.BINDING).read_bytes() == binding_before
+    assert _ids(dest) == list(range(1, 11))  # row 11 did not slip in
+    assert _watermark(dest)["synced_max_capture_id"] == 999
+
+
+def test_binding_behind_watermark_after_crash_accepted(root, tmp_path):
+    """Binding mirror behind the in-database mark is legitimate only as a
+    crash between the database commit and the mirror write: the space
+    already holds the rows the mark covers, so the next sync proceeds
+    even after the capture prunes those rows."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read")
+    space = tmp_path / "space"
+    CAP.cache_sync(root, "beta-a", space)
+    dest = space / "obs.db"
+    stale_binding = (space / CAP.BINDING).read_bytes()  # mirror says 3
+    _seed(cap, "Bash", n=2, start=3)  # capture ids 4, 5
+    CAP.cache_sync(root, "beta-a", space)
+    assert _watermark(dest)["synced_max_capture_id"] == 5
+    (space / CAP.BINDING).write_bytes(stale_binding)  # crash before mirror
+    conn = sqlite3.connect(cap)  # capture prunes the covered rows
+    conn.execute("DELETE FROM observations WHERE id IN (4, 5)")
+    conn.execute("DELETE FROM obs_fts WHERE rowid IN (4, 5)")
+    conn.commit(); conn.close()
+    _seed(cap, "Bash", n=1, start=5)  # capture id 6 is new
+    result = CAP.cache_sync(root, "beta-a", space)
+    assert result["added"] == 1
+    assert _ids(dest) == [1, 2, 3, 4, 5, 6]
+    assert _watermark(dest)["synced_max_capture_id"] == 6
+    assert json.loads((space / CAP.BINDING).read_text())["synced_max_id"] == 6
+
+
+def test_legacy_binding_ahead_of_pruned_capture_migrates(root, tmp_path):
+    """A legacy space whose binding mark is ahead of the capture maximum
+    because the capture pruned its top row migrates with the mark seeded
+    from the binding, instead of stranding on the pruned space row."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read", n=5)
+    space = tmp_path / "space"
+    _seed(space / "obs.db", "Read", n=5)  # legacy wholesale copy
+    (space / CAP.BINDING).write_text(json.dumps(
+        {"client": "beta-a", "root": str(root.resolve()),
+         "synced_max_id": 5, "synced_max_ts": "2026-12-30T00:00:00Z",
+         "synced_rows": 5}) + "\n")
+    conn = sqlite3.connect(cap)  # capture prunes its top row after the copy
+    conn.execute("DELETE FROM observations WHERE id = 5")
+    conn.execute("DELETE FROM obs_fts WHERE rowid = 5")
+    conn.commit(); conn.close()
+    CAP.cache_sync(root, "beta-a", space)
+    dest = space / "obs.db"
+    assert _ids(dest) == [1, 2, 3, 4, 5]
+    assert _watermark(dest)["synced_max_capture_id"] == 5
+    _seed(cap, "Bash", n=1, start=5)  # capture id 6 is new
+    CAP.cache_sync(root, "beta-a", space)  # not stranded by row 5
+    assert _ids(dest) == [1, 2, 3, 4, 5, 6]
+    assert _watermark(dest)["synced_max_capture_id"] == 6
+
+
+def test_binding_mirror_ahead_of_watermark_refuses_untouched(root, tmp_path):
+    """A mirror ahead of the in-database mark never happens legitimately,
+    because the mirror is written last and the mark only advances."""
+    cap = root / "capture" / "beta-a" / "obs.db"
+    _seed(cap, "Read")
+    space = tmp_path / "space"
+    CAP.cache_sync(root, "beta-a", space)
+    dest = space / "obs.db"
+    bound = json.loads((space / CAP.BINDING).read_text())
+    bound["synced_max_id"] = 999
+    (space / CAP.BINDING).write_text(json.dumps(bound) + "\n")
+    dest_before = dest.read_bytes()
+    binding_before = (space / CAP.BINDING).read_bytes()
+    with pytest.raises(CommonsError):
+        CAP.cache_sync(root, "beta-a", space)
+    assert dest.read_bytes() == dest_before
+    assert (space / CAP.BINDING).read_bytes() == binding_before

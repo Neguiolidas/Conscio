@@ -312,6 +312,73 @@ def _check_binding(space: Path, root: Path, client: str) -> dict:
     return bound
 
 
+def _check_mirror(capture: dict[int, tuple], space_rows: dict[int, tuple],
+                  watermark: dict, bound: dict, *, dest: Path,
+                  capture_max: int) -> None:
+    """Refuse a mark that diverges from its binding mirror.
+
+    The mirror is written after the database commit, so it can lag the
+    in-database mark only when a crash fell between the two writes. That
+    lag is accepted only with proof the transaction really committed:
+    every capture row the mark covers beyond the mirror is already in the
+    space, and the space shows the append (a row past the mirror, more
+    rows than the mirror counted, or the mark still present in the
+    capture). An inflated mark has no such proof: the rows it claims to
+    cover are in neither the space nor, after pruning, the capture, and
+    accepting it would let those rows be pruned unsynced. A mirror ahead
+    of the mark is never legitimate, because the mirror is written last
+    and the mark only advances. A legacy binding without a mirror mark
+    is treated as a mirror at zero, so a migration that crashed before
+    rewriting it needs the same proof.
+    """
+    synced = watermark["synced_max_capture_id"]
+    explicit_from = watermark["explicit_from_id"]
+    bound_id = bound.get("synced_max_id")
+    if bound_id is not None and (not isinstance(bound_id, int)
+                                 or isinstance(bound_id, bool)
+                                 or bound_id < 0):
+        raise CommonsError(
+            "exists",
+            f"{dest} holds a malformed binding mirror mark "
+            f"{bound_id!r}; refusing to touch it", field="space")
+    if bound_id is not None and bound_id > synced:
+        raise CommonsError(
+            "exists",
+            f"{dest} binding mirror mark {bound_id} is ahead of the "
+            f"in-database mark {synced}; divergent mark, refusing to "
+            "touch it", field="space")
+    if bound_id == synced:
+        return
+    mirror = bound_id or 0
+    from collections import Counter
+    in_space = Counter(space_rows.values())
+    uncovered = []
+    for cid in sorted(capture):
+        if not mirror < cid <= synced:
+            continue
+        if cid >= explicit_from:
+            if space_rows.get(cid) != capture[cid]:
+                uncovered.append(cid)
+            elif in_space[capture[cid]] > 0:
+                in_space[capture[cid]] -= 1
+        elif in_space[capture[cid]] > 0:
+            in_space[capture[cid]] -= 1
+        else:
+            uncovered.append(cid)
+    bound_rows = bound.get("synced_rows")
+    appended = (any(sid > mirror for sid in space_rows)
+                or (isinstance(bound_rows, int)
+                    and not isinstance(bound_rows, bool)
+                    and len(space_rows) > bound_rows)
+                or synced <= capture_max)
+    if uncovered or not appended:
+        raise CommonsError(
+            "exists",
+            f"{dest} in-database mark {synced} diverges from its binding "
+            f"mirror mark {mirror} without the covered rows in the space; "
+            "refusing to touch it", field="space")
+
+
 def _plan(capture: dict[int, tuple], space_rows: dict[int, tuple],
           watermark: dict | None, bound: dict, *, client: str, root: Path,
           dest: Path, dest_exists: bool) -> tuple[list[tuple[int, int]], int, int, str]:
@@ -335,6 +402,8 @@ def _plan(capture: dict[int, tuple], space_rows: dict[int, tuple],
                 "to touch its cache", field="client")
         synced = watermark["synced_max_capture_id"]
         explicit_from = watermark["explicit_from_id"]
+        _check_mirror(capture, space_rows, watermark, bound, dest=dest,
+                      capture_max=capture_max)
         foreign = [sid for sid in space_rows if sid > synced]
         if foreign:
             raise CommonsError(
@@ -407,7 +476,14 @@ def _plan(capture: dict[int, tuple], space_rows: dict[int, tuple],
         used.add(target)
         inserts.append((cid, target))
     explicit_from = 1 if not space_rows else capture_max + 1
-    return inserts, capture_max, explicit_from, capture_max_ts
+    # Seed the mark at least at the binding mark and the highest space
+    # row: both were verified above as this cache's own, and a capture
+    # that pruned its top row since the legacy copy must not strand the
+    # space with a row above its own mark.
+    seeded = max(capture_max, bound_max or 0, max(space_rows, default=0))
+    seeded_ts = max(capture_max_ts,
+                    bound_max_ts if isinstance(bound_max_ts, str) else "")
+    return inserts, seeded, explicit_from, seeded_ts
 
 
 def cache_sync(root: Path, client: str, space: Path) -> dict:

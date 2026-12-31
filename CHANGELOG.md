@@ -27,7 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same transaction as the rows it covers. Sync refuses, without touching
   the destination, on an invalid root, an unregistered client, a missing
   capture, or a destination with no mark, a divergent mark, or foreign
-  rows. A failed capture hook spools its payload to `capture/failed/`
+  rows. The binding file mirrors the watermark, and a mirror left behind
+  by a crash between the database commit and the mirror write is
+  accepted only when the space already holds the rows the mark covers;
+  an inflated mark without those rows is divergent and refuses.
+  A failed capture hook spools its payload to `capture/failed/`
   for replay. The Commons search perf test runs outside the blocking
   CI and release gates.
 

@@ -36,7 +36,11 @@ database is a mirror of it. The command refuses, without touching the
 destination, when the root is not a Commons root, the client is not
 registered with `sink=commons`, the client has no capture, or the
 destination has no binding mark, a divergent mark, or observations that
-did not come from that capture. A failed capture hook leaves the payload
+did not come from that capture. A binding mirror left behind the
+in-database mark by a crash between the database commit and the mirror
+write is accepted only when the space already holds the rows the mark
+covers; an inflated mark without those rows refuses as divergent.
+A failed capture hook leaves the payload
 in `capture/failed/` for replay and never blocks the agent.
 
 ## Author
