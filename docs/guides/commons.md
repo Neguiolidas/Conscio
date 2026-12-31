@@ -34,8 +34,9 @@ conscio-commons --root ~/commons read --id lessons/demo/first
 (`--root`, `--storage`, `--key-storage`, `--space`, `--path`, `--corpo-file`,
 and the file in `--fields @FILE`) refuses an empty or blank value: every command
 except the capture hook exits 1 with a `bad_request` error that names the flag,
-and creates nothing. Omit an optional argument to leave it unset; `.` is the
-current directory and is always valid. `write` needs `--storage`,
+and creates nothing. Omit an optional argument to leave it unset; `.` passes the
+blank check and means the current directory; for `--corpo-file`, which must be a
+file, that fails with `io_error`. `write` needs `--storage`,
 your agent's Conscio space, which holds the identity recorded as the page's
 author; without it `write` refuses with "no agent identity". Replace
 `<your-space>` with that directory; it is created if missing. `write` updates

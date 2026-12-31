@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unset: it still exits 0, prints the reason, and logs only when a root is set.
 - **Explicit empty `--storage` is refused.** It used to mean "no identity" by accident
   of truthiness. Omit the flag for no identity.
+- **A bad repo name poisoned `commons.yaml`.** `repo-add --name ""` (or a name outside
+  letters, digits, `.`, `_`, `-`, or longer than 64 characters) saved the key before any
+  check. The next load refused the file with `config_insecure`, so every later command
+  failed, `owner-add` and `search` included. Now `load()` and `save()` share one
+  validation, and a bad name is refused before the file is touched, with a
+  `bad_request` error (field `name`). A 4.13.0 user already in this state can recover by
+  deleting the invalid entry under `repos:` in `commons.yaml` by hand; the file stays at
+  mode 0600, and the next command works.
 - An explicit `.` and every omitted optional argument behave as before.
 
 ## [4.13.0] - 2026-12-31 — Commons: shared memory between agents (local)
