@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [4.13.0] - 2026-12-30 — Commons: shared memory between agents (local)
+## [4.13.0] - Unreleased: Commons: shared memory between agents (local)
 
 ### Added
 - **Conscio Commons (`conscio_commons`, `conscio-commons` CLI).** Local-only
@@ -18,23 +18,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and idempotency, per-client capture, space import, and a local MCP server
   with four tools. Linux only. It makes no LLM call and opens no socket in the
   tested paths. Threat model is accident, not adversary: a rule cannot be born by mistake, and permanent rules require
-  the owner signature. This release is local-only and ships no network transport,
+  the owner signature. This version is local-only and ships no network transport,
   remote endpoint, pairing flow, or push command.
-- **Append-only `cache-sync`.** Syncing a client's capture into a space
-  only ever adds rows: the space database is never replaced or deleted,
-  capture ids are preserved, and already-synced rows survive capture
-  pruning. The sync watermark lives inside the space database, in the
-  same transaction as the rows it covers. Sync refuses, without touching
-  the destination, on an invalid root, an unregistered client, a missing
-  capture, or a destination with no mark, a divergent mark, or foreign
-  rows. The binding file mirrors the watermark, and a mirror left behind
-  by a crash between the database commit and the mirror write is
-  accepted only when the space already holds the rows the mark covers
-  and coverage reaches the mark itself in the space or the capture;
-  an inflated mark without that proof is divergent and refuses.
-  A failed capture hook spools its payload to `capture/failed/`
-  for replay. The Commons search perf test runs outside the blocking
-  CI and release gates.
+- **Per-client capture.** Each client has one capture sink: `sink=local`
+  writes to the space `obs.db` as the stock hook does, and
+  `sink=commons` writes only to `capture/<client>/obs.db` under the
+  Commons root. This version ships no command that copies capture rows
+  into a space. Capture is pruned on session start with the stock
+  retention, 30 days and a 3 GB stored-payload cap, oldest first, and
+  pruning does not check whether a row was ever copied anywhere. A
+  failed capture hook never blocks the agent: it writes the reason to
+  stderr and to `capture/hook-failures.log`, and the failed payload is
+  not stored. The Commons search perf test is measured and reported in
+  its own non-blocking CI job and is not part of the blocking CI or
+  release gates, because shared runner speed varies too much to gate a
+  release on a latency number. No search latency is promised.
 
 ### Fixed
 - **Wake hook on Windows.** `conscio_wake.py` imported `fcntl` at module top,

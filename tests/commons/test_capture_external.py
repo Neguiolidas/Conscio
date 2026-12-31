@@ -1,7 +1,6 @@
 """T-CAPTURE, T-EXTERNAL."""
 import ast
 import json
-import os
 import subprocess
 from pathlib import Path
 
@@ -36,13 +35,7 @@ ALLOWED = {
     "capture._plain_dir": "capture/<client>/ folder",
     "capture.on_tool": "capture/<client>/obs.db or <space>/obs.db (the client's single sink)",
     "capture._rows": "opens capture db",
-    "capture._ro_connect": "opens an obs.db read-only (mode=ro)",
-    "capture._capture_rows": "reads capture db read-only",
-    "capture._capture_payload": "reads capture blobs/FTS read-only",
-    "capture._space_state_snapshot": "copies destination to a snapshot, reads the copy",
-    "capture.cache_sync": "appends to <space>/obs.db + binding mirror; never replaces",
-    "capture.hook_main": "delegates failure record to _spool_failure",
-    "capture._spool_failure": "capture/hook-failures.log + capture/failed/ spool on failure",
+    "capture._log_failure": "capture/hook-failures.log on failure",
     "api.Commons._submit": "queue/",
     "api.Commons.rebuild": "index/ (derived)",
     "api.Identity.from_storage": "identity dir",
@@ -151,23 +144,10 @@ def test_capture_single_sink(root, tmp_path):
     assert count(cap) == 2 and count(space / "obs.db") == 0                        # 1 tool call = 1 record, 0 local
     rows = CAP.dump(cap)
     assert rows[1][0] == "Read!failed"
-    r = run_cli(root, "cache-sync", "--client", "beta-a", "--space", str(space))
-    assert r.returncode == 0, r.stdout
-    assert CAP.dump(space / "obs.db") == rows
-    os.unlink(space / "obs.db")
-    assert run_cli(root, "cache-sync", "--client", "beta-a", "--space", str(space)).returncode == 0
-    assert CAP.dump(space / "obs.db") == rows                                       # delete + resync = same
-    # the stock recall reads the cache
-    from conscio import obsstore
-    conn = obsstore.connect(space / "obs.db")
-    try:
-        assert obsstore.read_observation(conn, 1)["input"] == json.dumps({"command": "ls"})
-    finally:
-        conn.close()
 
 
 def test_capture_compaction_goes_to_the_same_sink(root, tmp_path):
-    """Gap found in v4.13: compaction records must follow the sink, or cache-sync would drop them."""
+    """Compaction records must follow the sink, with the tool calls."""
     space = tmp_path / "space"
     run_cli(root, "client-set", "--client", "cc", "--sink", "commons")
     _hook(root, "cc", space, {"tool_name": "Bash", "session_id": "s9"})
@@ -178,8 +158,6 @@ def test_capture_compaction_goes_to_the_same_sink(root, tmp_path):
     cap = root / "capture" / "cc" / "obs.db"
     tools = [r[0] for r in CAP.dump(cap)]
     assert tools == ["Bash", "compact-boundary", "compact-summary"] and count(space / "obs.db") == 0
-    assert run_cli(root, "cache-sync", "--client", "cc", "--space", str(space)).returncode == 0
-    assert [r[0] for r in CAP.dump(space / "obs.db")] == tools
 
 
 def test_capture_local_sink_unchanged(root, tmp_path):

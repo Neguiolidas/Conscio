@@ -70,9 +70,6 @@ def main(argv=None) -> int:
     sub.add_parser("reindex")
     im = sub.add_parser("import-space")
     im.add_argument("--space", required=True)
-    cs = sub.add_parser("cache-sync")
-    cs.add_argument("--client", required=True)
-    cs.add_argument("--space", required=True)
     ow = sub.add_parser("owner-add")
     ow.add_argument("--key-storage", required=True)
     cl = sub.add_parser("client-set")
@@ -126,9 +123,6 @@ def main(argv=None) -> int:
         if a.cmd == "import-space":
             from .space_import import import_space
             return _out(ok(import_space(cm, a.space)))
-        if a.cmd == "cache-sync":
-            from .capture import cache_sync
-            return _out(ok(cache_sync(Path(a.root), a.client, Path(a.space))))
     except CommonsError as e:
         return _out(e.to_dict())
     except (OSError, ValueError) as e:

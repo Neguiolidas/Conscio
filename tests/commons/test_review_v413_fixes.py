@@ -1,6 +1,7 @@
-"""v4.13.0 review fixes: cache-sync is append-only and must never
-erase, replace or strand a populated space."""
-import json
+"""v4.13.0 review fixes that ship in this version: fullmatch validation,
+Linux-only refusal, capture pruning, hook failure record, and the search
+perf test outside the blocking gates. Capture sync into a space is not
+part of this version."""
 import subprocess
 import sys
 from pathlib import Path
@@ -36,45 +37,6 @@ def _seed(db: Path, tool: str, n: int = 3) -> None:
         conn.close()
 
 
-def _cli_cache_sync(root, client, space):
-    return subprocess.run(
-        [sys.executable, "-m", "conscio_commons", "--root", str(root),
-         "cache-sync", "--client", client, "--space", str(space)],
-        capture_output=True, text=True, cwd=str(HERE))
-
-
-def test_cache_sync_unknown_client_refuses_and_keeps_space(root, tmp_path):
-    space = tmp_path / "space"
-    _seed(space / "obs.db", "Bash")
-    before = (space / "obs.db").read_bytes()
-    r = _cli_cache_sync(root, "typo-client", space)
-    assert r.returncode != 0, r.stdout
-    assert (space / "obs.db").read_bytes() == before
-    assert len(CAP.dump(space / "obs.db")) == 3
-
-
-def test_cache_sync_foreign_rows_refuse_and_keep_space(root, tmp_path):
-    _seed(root / "capture" / "beta-a" / "obs.db", "Read")
-    space = tmp_path / "space"
-    _seed(space / "obs.db", "Bash")
-    before = (space / "obs.db").read_bytes()
-    r = _cli_cache_sync(root, "beta-a", space)
-    assert r.returncode != 0, r.stdout
-    assert (space / "obs.db").read_bytes() == before
-    assert [row[0] for row in CAP.dump(space / "obs.db")] == ["Bash"] * 3
-
-
-def test_cache_sync_same_client_resync_still_works(root, tmp_path):
-    _seed(root / "capture" / "beta-a" / "obs.db", "Read")
-    space = tmp_path / "space"
-    r = _cli_cache_sync(root, "beta-a", space)
-    assert r.returncode == 0, r.stdout
-    assert CAP.dump(space / "obs.db") == CAP.dump(root / "capture" / "beta-a" / "obs.db")
-    r = _cli_cache_sync(root, "beta-a", space)  # re-sync over own cache
-    assert r.returncode == 0, r.stdout
-    assert len(CAP.dump(space / "obs.db")) == 3
-
-
 def test_trailing_newline_rejected_everywhere():
     with pytest.raises(CommonsError):
         P.check_id("decisions/x\n")
@@ -101,47 +63,21 @@ def test_cli_refuses_non_linux(monkeypatch, capsys):
     assert "Linux" in out
 
 
-def test_cache_sync_binding_and_no_replace(root, tmp_path):
-    _seed(root / "capture" / "beta-a" / "obs.db", "Read")
-    _seed(root / "capture" / "beta-b" / "obs.db", "Read")  # same rows, other client
-    space = tmp_path / "space"
-    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
-    assert (space / CAP.BINDING).is_file()
-    inode = (space / "obs.db").stat().st_ino
-    r = _cli_cache_sync(root, "beta-b", space)  # binding mismatch refuses
-    assert r.returncode != 0, r.stdout
-    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
-    assert (space / "obs.db").stat().st_ino == inode  # appended, never replaced
-    assert not (space / "obs.db.bak").exists()  # no replacement, no backup
-
-
-def test_cache_sync_full_field_foreign(root, tmp_path):
-    _seed(root / "capture" / "beta-a" / "obs.db", "Read")
-    space = tmp_path / "space"
-    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
-    import sqlite3
-    c = sqlite3.connect(space / "obs.db")
-    c.execute("UPDATE observations SET in_n = in_n + 999 WHERE id = 1")
-    c.commit(); c.close()
-    (space / CAP.BINDING).unlink()  # isolate the row check from the binding
-    r = _cli_cache_sync(root, "beta-a", space)
-    assert r.returncode != 0, r.stdout
-
-
-def test_cache_sync_refusal_keeps_sidecars(root, tmp_path):
-    """A refused sync touches nothing, sidecars included: the destination
-    is judged from a snapshot copy, never opened in place."""
-    _seed(root / "capture" / "beta-a" / "obs.db", "Read")
-    space = tmp_path / "space"
-    _seed(space / "obs.db", "Bash")  # foreign rows
-    (space / CAP.BINDING).write_text(json.dumps(
-        {"client": "beta-a", "root": str(root.resolve())}))
-    (space / "obs.db-wal").write_bytes(b"wal")
-    (space / "obs.db-shm").write_bytes(b"shm")
-    with pytest.raises(CommonsError):
-        CAP.cache_sync(root, "beta-a", space)
-    assert (space / "obs.db-wal").read_bytes() == b"wal"
-    assert (space / "obs.db-shm").read_bytes() == b"shm"
+def test_cli_import_does_not_load_fsafe_and_refuses_non_linux():
+    """The console entry point imports conscio_commons.cli: importing it
+    must not pull fsafe (POSIX-only) before the platform refusal."""
+    code = (
+        "import sys\n"
+        "from conscio_commons import cli\n"
+        "assert 'conscio_commons.fsafe' not in sys.modules, 'fsafe loaded at import'\n"
+        "sys.platform = 'win32'\n"
+        "rc = cli.main(['--root', '/nonexistent', 'status'])\n"
+        "assert rc != 0\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, cwd=str(HERE))
+    assert r.returncode == 0, r.stderr
+    assert "Linux" in r.stdout
 
 
 def test_hook_failure_leaves_durable_record(root, tmp_path, monkeypatch):
@@ -151,25 +87,7 @@ def test_hook_failure_leaves_durable_record(root, tmp_path, monkeypatch):
     assert rc == 0  # fail open, never blocks the agent
     log = root / "capture" / "hook-failures.log"
     assert log.is_file() and "beta-a" in log.read_text()
-
-
-def test_cache_sync_unbound_populated_space_refuses(root, tmp_path):
-    _seed(root / "capture" / "beta-a" / "obs.db", "Read")
-    space = tmp_path / "space"
-    _seed(space / "obs.db", "Read")  # identical rows, but no binding mark
-    r = _cli_cache_sync(root, "beta-a", space)
-    assert r.returncode != 0, r.stdout
-
-
-def test_cache_sync_invalid_root_refuses(tmp_path):
-    fake = tmp_path / "fake"
-    _seed(fake / "capture" / "invented" / "obs.db", "Read")
-    space = tmp_path / "space"
-    _seed(space / "obs.db", "Bash", n=5)
-    r = _cli_cache_sync(fake, "invented", space)
-    assert r.returncode != 0, r.stdout
-    assert len(CAP.dump(space / "obs.db")) == 5
-    assert not (fake / "capture" / "typo").exists()
+    assert not (root / "capture" / "failed").exists()  # no failure spool
 
 
 def test_capture_pruned_on_session_start(root, tmp_path):
@@ -185,80 +103,14 @@ def test_capture_pruned_on_session_start(root, tmp_path):
     assert len(CAP.dump(cap)) == 2
 
 
-def test_hook_failure_spools_payload(root, monkeypatch):
-    import io
-    monkeypatch.setattr(sys, "stdin", io.StringIO('{"tool_name": "Bash"}'))
-    def boom(*a, **k):
-        raise RuntimeError("sink down")
-    monkeypatch.setattr(CAP, "on_event", boom)
-    rc = CAP.hook_main(["post-tool-use", "--root", str(root), "--client", "beta-a"])
-    assert rc == 0
-    spooled = list((root / "capture" / "failed").glob("*.json"))
-    assert len(spooled) == 1
-    assert "Bash" in spooled[0].read_text()
-
-
-def _set_ts(db, row_id, ts):
-    import sqlite3
-    c = sqlite3.connect(db)
-    c.execute("UPDATE observations SET ts = ? WHERE id = ?", (ts, row_id))
-    c.commit(); c.close()
-
-
-def test_cache_sync_after_capture_prune_still_syncs(root, tmp_path):
-    """Pruning the capture must not strand the space: rows already synced and
-    later pruned from capture are not foreign, so the next sync still runs."""
-    cap = root / "capture" / "beta-a" / "obs.db"
-    _seed(cap, "Read")
-    space = tmp_path / "space"
-    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
-    assert len(CAP.dump(space / "obs.db")) == 3
-    _set_ts(cap, 1, "2020-01-01T00:00:00")  # row ages out after being synced
-    CAP.on_event(root, "beta-a", "session-start", {"session_id": "s2"})
-    assert len(CAP.dump(cap)) == 2  # capture pruned the old row
-    r = _cli_cache_sync(root, "beta-a", space)
-    assert r.returncode == 0, r.stdout
-    # append-only: the pruned row stays in the space, the watermark holds
-    assert len(CAP.dump(space / "obs.db")) == 3
-    assert len(CAP.dump(cap)) == 2
-    bound = json.loads((space / CAP.BINDING).read_text())
-    assert bound["synced_max_id"] == 3
-    assert bound["synced_max_ts"] == "2026-12-30T00:00:00Z"
-
-
-def test_cache_sync_foreign_after_prune_still_refuses(root, tmp_path):
-    cap = root / "capture" / "beta-a" / "obs.db"
-    _seed(cap, "Read")
-    space = tmp_path / "space"
-    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
-    _set_ts(cap, 1, "2020-01-01T00:00:00")
-    CAP.on_event(root, "beta-a", "session-start", {"session_id": "s2"})
-    _seed(space / "obs.db", "Bash", n=1)  # foreign row after the sync
-    before = CAP.dump(space / "obs.db")
-    r = _cli_cache_sync(root, "beta-a", space)
-    assert r.returncode != 0, r.stdout
-    assert CAP.dump(space / "obs.db") == before
-
-
-def test_cache_sync_legacy_binding_without_watermark_unsticks(root, tmp_path):
-    """A binding written before the watermark existed must not strand a space
-    whose oldest rows were pruned from the capture."""
-    cap = root / "capture" / "beta-a" / "obs.db"
-    _seed(cap, "Read")
-    space = tmp_path / "space"
-    assert _cli_cache_sync(root, "beta-a", space).returncode == 0
-    _set_ts(cap, 1, "2020-01-01T00:00:00")
-    _set_ts(space / "obs.db", 1, "2020-01-01T00:00:00")
-    bound = json.loads((space / CAP.BINDING).read_text())
-    for k in list(bound):
-        if k.startswith("synced_"):
-            del bound[k]
-    (space / CAP.BINDING).write_text(json.dumps(bound))
-    CAP.on_event(root, "beta-a", "session-start", {"session_id": "s2"})
-    assert len(CAP.dump(cap)) == 2
-    r = _cli_cache_sync(root, "beta-a", space)
-    assert r.returncode == 0, r.stdout
-    assert len(CAP.dump(space / "obs.db")) == 3  # nothing erased, ever
-    r = _cli_cache_sync(root, "beta-a", space)  # and it stays unstuck
-    assert r.returncode == 0, r.stdout
-    assert len(CAP.dump(space / "obs.db")) == 3
+def test_perf_test_outside_blocking_gates():
+    """The search perf test must not block CI or release; the other
+    Commons tests stay in both gates. It is measured and reported only,
+    because shared runner speed varies too much to gate a release on a
+    latency number."""
+    for name in ("ci.yml", "release.yml"):
+        text = (HERE / ".github" / "workflows" / name).read_text()
+        assert "tests/commons/test_*.py" in text, name
+        assert "test_perf.py" in text and "continue" in text, name
+    ci = (HERE / ".github" / "workflows" / "ci.yml").read_text()
+    assert "continue-on-error: true" in ci  # perf runs, never blocks
