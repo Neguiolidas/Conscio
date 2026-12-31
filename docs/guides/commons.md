@@ -121,8 +121,9 @@ Search runs FTS5 `MATCH` queries and orders every match by BM25 before it
 applies the result limit. Its time therefore grows with the number of
 matching pages, and with thousands of pages search gets slower. This
 version promises no latency number. `tests/commons/test_perf.py` measures
-search in the `commons-perf` CI job, which is non-blocking and is not part
-of the blocking CI or release gates.
+search in the `commons-perf` CI job. That job runs only when the CI workflow
+is started by hand (`workflow_dispatch`); it never runs on push or pull
+request, and it is not part of the blocking CI or release gates.
 
 ## Author
 

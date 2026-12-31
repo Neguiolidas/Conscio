@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **CI `commons-perf` runs only on manual dispatch**, not on every push and pull request, and a failure there now shows red instead of being hidden by `continue-on-error`.
+
 ## [4.13.1] - 2026-12-31 — Blank Commons path arguments stay out of the current directory
 
 ### Fixed

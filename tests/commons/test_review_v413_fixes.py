@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from conscio_commons import capture as CAP
 from conscio_commons import page as P
@@ -103,7 +104,12 @@ def test_blocking_loop_skips_only_the_perf_test(workflow):
     assert loop.count("continue") == 1, workflow
 
 
-def test_commons_perf_job_is_non_blocking():
-    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-    assert "continue-on-error: true" in ci
-    assert "python -m pytest tests/commons/test_perf.py" in ci
+def test_commons_perf_job_runs_only_on_demand():
+    """Manual only: the condition admits workflow_dispatch and nothing else, so
+    push and pull_request skip the job. No continue-on-error: a failure shows red."""
+    ci = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+    job = ci["jobs"]["commons-perf"]
+    assert job["if"] == "github.event_name == 'workflow_dispatch'"
+    assert "continue-on-error" not in job
+    assert any("python -m pytest tests/commons/test_perf.py" in s.get("run", "")
+               for s in job["steps"])

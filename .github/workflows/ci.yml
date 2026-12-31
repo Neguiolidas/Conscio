@@ -90,11 +90,12 @@ jobs:
           python -m build
           twine check dist/*
 
-  # Commons search performance: measured and reported, never blocking.
-  # The blocking test loop above skips tests/commons/test_perf.py.
+  # Commons search performance: runs only when started by hand, never on push
+  # or pull_request. Nothing depends on it, so a failure shows red and blocks
+  # nothing. The blocking test loop above skips tests/commons/test_perf.py.
   commons-perf:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
 
