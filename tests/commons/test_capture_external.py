@@ -239,7 +239,7 @@ def test_capture_failure_with_blank_root_writes_no_log(tmp_path, root):
     p = _hook_in(cwd, root, "not json")
     assert p.returncode == 0
     assert "commons capture: JSONDecodeError" in p.stderr
-    assert "no failure log written: --root is not set" in p.stderr
+    assert "no failure log written: --root is empty or not set" in p.stderr
     assert list(cwd.iterdir()) == []
 
 
@@ -259,3 +259,25 @@ def test_capture_failure_with_explicit_dot_root_still_logs(tmp_path):
     p = _hook_in(cwd, ".", "not json")
     assert p.returncode == 0 and "no failure log" not in p.stderr
     assert "beta-a post-tool-use" in (cwd / "capture" / "hook-failures.log").read_text()
+
+
+@pytest.mark.parametrize("space", ["", "   "])
+def test_capture_blank_space_counts_as_missing_and_logs_to_root(tmp_path, space):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    root = tmp_path / "commons"
+    p = _hook_in(cwd, str(root), json.dumps(PAY), space)
+    assert p.returncode == 0, p.stderr
+    assert "capture needs --space" in p.stderr
+    assert "capture needs --space" in (root / "capture" / "hook-failures.log").read_text()
+    assert list(cwd.iterdir()) == []
+
+
+@pytest.mark.parametrize("space", ["", "   "])
+def test_capture_blank_space_and_root_writes_nothing(tmp_path, space):
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    p = _hook_in(cwd, "", json.dumps(PAY), space)
+    assert p.returncode == 0
+    assert "capture needs --space" in p.stderr and "no failure log written: --root is empty or not set" in p.stderr
+    assert list(cwd.iterdir()) == []

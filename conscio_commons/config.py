@@ -36,12 +36,32 @@ def path(root: Path) -> Path:
     return Path(root) / "commons.yaml"
 
 
-def require_root(root: str | os.PathLike) -> Path:
-    """Refuse an empty or blank root: Path("") is ".", which would put the Commons in the cwd."""
-    if not str(root).strip():
-        raise CommonsError("bad_request", "--root is empty: pass the Commons folder, or '.' for the current directory",
-                           field="root")
-    return Path(root)
+def is_blank(value: str | os.PathLike) -> bool:
+    """Empty or whitespace only. Path("") is ".", so a blank path must never reach the disk."""
+    return not str(value).strip()
+
+
+def require_path(value: str | os.PathLike, flag: str, field: str) -> Path:
+    if is_blank(value):
+        raise CommonsError("bad_request", f"{flag} is empty: give a path, or '.' for the current directory",
+                           field=field)
+    return Path(value)
+
+
+# Every path-valued argument of the CLI and the mcp route, by argparse dest.
+PATH_FLAGS = {"root": "--root", "storage": "--storage", "key_storage": "--key-storage", "space": "--space",
+              "path": "--path", "corpo_file": "--corpo-file"}
+
+
+def check_path_args(args: dict) -> None:
+    """Refuse every explicit blank path argument before anything touches the disk.
+    An omitted argument (None) is not checked."""
+    for dest, flag in PATH_FLAGS.items():
+        if args.get(dest) is not None:
+            require_path(args[dest], flag, dest)
+    fields = args.get("fields")
+    if isinstance(fields, str) and fields.startswith("@"):      # --fields @FILE reads that file
+        require_path(fields[1:], "--fields", "fields")
 
 
 def check_permissions(p: Path) -> None:

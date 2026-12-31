@@ -19,6 +19,7 @@ from pathlib import Path
 
 from conscio import obsstore
 
+from . import config as C
 from .errors import CommonsError
 
 _DEEPMINER = None
@@ -82,17 +83,18 @@ def hook_main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     try:
         payload = json.loads(sys.stdin.read() or "{}")
-        record(a.event, payload, Path(a.space) if a.space else None)
+        space = None if a.space is None or C.is_blank(a.space) else Path(a.space)  # blank counts as missing
+        record(a.event, payload, space)
     except Exception as e:                       # fail open, never silent
         msg = f"commons capture: {type(e).__name__}: {e}"
         print(msg, file=sys.stderr)
-        if a.root.strip():  # Path("") is "."; with no root, never write a log into the cwd
+        if C.is_blank(a.root):  # Path("") is "."; with no root, never write a log into the cwd
+            print("commons capture: no failure log written: --root is empty or not set", file=sys.stderr)
+        else:
             try:  # a stderr line nobody reads is a dropped capture; keep a record
                 _log_failure(Path(a.root), a.client, a.event, msg)
             except OSError:
                 pass  # stderr above is the last resort; never block the agent
-        else:
-            print("commons capture: no failure log written: --root is not set", file=sys.stderr)
     return 0
 
 

@@ -346,54 +346,77 @@ def test_cs_diverge_still_reproduces():
     assert "md-headings" in out and "NONE (lossy)" in out                                      # (c)
 
 
-# ── v4.13.1: an empty or blank --root refuses on every route and creates nothing ──
+# ── v4.13.1: a blank path argument refuses on every route and creates nothing ──
 def _outside(cwd, *argv, stdin=""):
     return subprocess.run([PYEXE, "-m", "conscio_commons", *argv], input=stdin, capture_output=True, text=True,
                           env=env_py(), cwd=str(cwd), timeout=60)
 
 
-def _assert_refused(p, cwd):
+def _assert_refused(p, cwd, dest, flag):
     assert p.returncode == 1, p.stdout + p.stderr
     env = json.loads(p.stdout)
-    assert env["ok"] is False and env["error"]["code"] == "bad_request" and env["error"]["field"] == "root", env
-    assert list(cwd.iterdir()) == []
+    err = env["error"]
+    assert env["ok"] is False and err["code"] == "bad_request" and err["field"] == dest, env
+    assert flag in err["message"], env
+    assert list(cwd.iterdir()) == [], list(cwd.iterdir())
 
 
-EMPTY_ROOT_CMDS = [["init"], ["status"], ["brief"], ["sync"], ["reindex"], ["read", "--id", "lessons/e/a"],
-                   ["search", "x"], ["owner-add", "--key-storage", "keys"],
-                   ["repo-add", "--name", "n", "--path", "."]]
+# (label, argv with one blank path argument, argparse dest, flag named in the refusal)
+BLANK_CASES = [
+    ("init-root-empty", ["--root", "", "init"], "root", "--root"),
+    ("status-root-empty", ["--root", "", "status"], "root", "--root"),
+    ("brief-root-empty", ["--root", "", "brief"], "root", "--root"),
+    ("sync-root-empty", ["--root", "", "sync"], "root", "--root"),
+    ("reindex-root-empty", ["--root", "", "reindex"], "root", "--root"),
+    ("read-root-empty", ["--root", "", "read", "--id", "lessons/e/a"], "root", "--root"),
+    ("search-root-empty", ["--root", "", "search", "x"], "root", "--root"),
+    ("write-root-empty", ["--root", "", "write", "--id", "lessons/e/a", "--fields", "{}",
+                          "--corpo-file", "c.txt", "--create"], "root", "--root"),
+    ("sign-root-empty", ["--root", "", "sign", "--id", "lessons/e/a", "--key-storage", "k"], "root", "--root"),
+    ("import-space-root-empty", ["--root", "", "import-space", "--space", "s"], "root", "--root"),
+    ("owner-add-root-empty", ["--root", "", "owner-add", "--key-storage", "k"], "root", "--root"),
+    ("repo-add-root-empty", ["--root", "", "repo-add", "--name", "n", "--path", "."], "root", "--root"),
+    ("status-storage-empty", ["--root", ".", "--storage", "", "status"], "storage", "--storage"),
+    ("status-storage-blank", ["--root", ".", "--storage", " ", "status"], "storage", "--storage"),
+    ("write-storage-empty", ["--root", ".", "--storage", "", "write", "--id", "lessons/e/a", "--fields", "{}",
+                             "--corpo-file", "c.txt", "--create"], "storage", "--storage"),
+    ("sign-key-storage-empty", ["--root", ".", "sign", "--id", "lessons/e/a", "--key-storage", ""],
+     "key_storage", "--key-storage"),
+    ("owner-add-key-storage-blank", ["--root", ".", "owner-add", "--key-storage", " "], "key_storage",
+     "--key-storage"),
+    ("import-space-space-empty", ["--root", ".", "import-space", "--space", ""], "space", "--space"),
+    ("repo-add-path-empty", ["--root", ".", "repo-add", "--name", "n", "--path", ""], "path", "--path"),
+    ("write-corpo-file-empty", ["--root", ".", "write", "--id", "lessons/e/a", "--fields", "{}",
+                                "--corpo-file", "", "--create"], "corpo_file", "--corpo-file"),
+    ("write-fields-at-empty", ["--root", ".", "write", "--id", "lessons/e/a", "--fields", "@",
+                               "--corpo-file", "c.txt", "--create"], "fields", "--fields"),
+    ("mcp-root-empty", ["mcp", "--root", ""], "root", "--root"),
+    ("mcp-storage-blank", ["mcp", "--root", ".", "--storage", "  "], "storage", "--storage"),
+]
 
 
-@pytest.mark.parametrize("cmd", EMPTY_ROOT_CMDS, ids=lambda c: c[0])
-def test_cli_refuses_empty_root_and_creates_nothing(tmp_path, cmd):
+@pytest.mark.parametrize("argv, dest, flag", [c[1:] for c in BLANK_CASES], ids=[c[0] for c in BLANK_CASES])
+def test_blank_path_argument_refused_and_nothing_created(tmp_path, argv, dest, flag):
     cwd = tmp_path / "project"
     cwd.mkdir()
-    _assert_refused(_outside(cwd, "--root", "", *cmd), cwd)
+    _assert_refused(_outside(cwd, *argv), cwd, dest, flag)
 
 
-def test_cli_refuses_blank_root_and_creates_nothing(tmp_path):
+def test_dot_is_accepted_for_every_path_argument(tmp_path):
     cwd = tmp_path / "project"
     cwd.mkdir()
-    _assert_refused(_outside(cwd, "--root", "   ", "init"), cwd)
+    assert json.loads(_outside(cwd, "--root", ".", "init").stdout)["ok"] is True
+    assert json.loads(_outside(cwd, "--root", ".", "status").stdout)["ok"] is True      # omitted --storage is fine
+    assert json.loads(_outside(cwd, "--root", ".", "--storage", ".", "status").stdout)["ok"] is True
+    assert json.loads(_outside(cwd, "--root", ".", "repo-add", "--name", "n", "--path", ".").stdout)["ok"] is True
+    for argv in (["sign", "--id", "lessons/e/a", "--key-storage", "."],
+                 ["import-space", "--space", "."]):
+        env = json.loads(_outside(cwd, "--root", ".", *argv).stdout)
+        assert env["ok"] is False and env["error"]["code"] != "bad_request", env
+    assert (cwd / "noosphere_ed25519.key").is_file()
 
 
-def test_cli_explicit_dot_root_still_inits(tmp_path):
-    cwd = tmp_path / "project"
-    cwd.mkdir()
-    p = _outside(cwd, "--root", ".", "init")
-    assert p.returncode == 0, p.stdout + p.stderr
-    assert json.loads(p.stdout)["ok"] is True and (cwd / "commons.yaml").is_file()
-
-
-def test_mcp_refuses_empty_root_and_creates_nothing(tmp_path):
-    cwd = tmp_path / "project"
-    cwd.mkdir()
-    space = tmp_path / "space"
-    _assert_refused(_outside(cwd, "mcp", "--root", "", "--storage", str(space)), cwd)
-    assert not space.exists()
-
-
-def test_mcp_explicit_dot_root_still_serves(tmp_path):
+def test_mcp_dot_root_still_serves(tmp_path):
     cwd = tmp_path / "project"
     cwd.mkdir()
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
