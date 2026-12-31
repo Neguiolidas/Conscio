@@ -24,7 +24,7 @@ measurement, not assertion. Local-first with a small core
 (`numpy`, plus `cryptography` for signed noosphere artifacts; storage is stdlib `sqlite3`).
 
 
-**Latest release — `v4.13.0` "Commons: shared memory between agents (local)":** adds the local-only `conscio_commons` package and `conscio-commons` CLI: markdown pages with a rebuildable FTS5/BM25 index, a single writer, capture from the capture hook into the space's `obs.db`, space import, and a local MCP server. Linux only; it makes no LLM call and opens no socket in the tested paths, and ships no network transport, remote endpoint, pairing flow, or push command. It also fixes the wake hook on Windows.
+**Latest release — `v4.13.1` "Empty Commons root stays out of the current directory":** fixes the Commons capture hook and CLI so an empty `--root` no longer writes into the current directory: the hook still captures, a failed capture writes no log file, and every command refuses an empty root. The v4.13.0 Commons surface is otherwise unchanged: local-only and Linux only, no LLM call, no socket in the tested paths, and no network transport, remote endpoint, pairing flow, or push command.
 
 See [CHANGELOG](CHANGELOG.md) for details.
 

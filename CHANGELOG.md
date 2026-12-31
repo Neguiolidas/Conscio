@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.13.1] - 2026-12-31 — Empty Commons root stays out of the current directory
+
+### Fixed
+- **Empty `--root` wrote into the current directory.** The capture hook example
+  passes `--root "${CONSCIO_COMMONS_ROOT}"`. With that variable unset the root was
+  empty, `Path("")` is `.`, and a failed capture wrote `capture/hook-failures.log`
+  into the user's project; `init` with an empty root built a Commons there. Now a
+  capture with an empty or blank root writes no failure log (the reason and a note
+  go to stderr, exit 0), and every other command and `mcp` refuse an empty or blank
+  `--root` with a `bad_request` error, creating nothing. An explicit `.` still works.
+
 ## [4.13.0] - 2026-12-31 — Commons: shared memory between agents (local)
 
 ### Added

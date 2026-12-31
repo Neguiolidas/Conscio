@@ -24,7 +24,7 @@ except Exception:                                   # pragma: no cover
     untrusted_envelope = None
 
 PROTOCOL = "2025-06-18"
-VERSION = "4.13.0"
+VERSION = "4.13.1"
 DECLARED = ("titulo", "origem", "confianca_teto", "evidencia", "tags", "substitui")
 
 TOOLS = [
