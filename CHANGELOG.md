@@ -9,30 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [4.13.0] - Unreleased: Commons: shared memory between agents (local)
+## [4.13.0] - 2026-12-31 — Commons: shared memory between agents (local)
 
 ### Added
 - **Conscio Commons (`conscio_commons`, `conscio-commons` CLI).** Local-only
   shared memory between agents: markdown pages with frontmatter, a derived
   FTS5/BM25 index rebuildable from scratch, a single writer with queue, lock
-  and idempotency, per-client capture, space import, and a local MCP server
+  and idempotency, a capture hook, space import, and a local MCP server
   with four tools. Linux only. It makes no LLM call and opens no socket in the
   tested paths. Threat model is accident, not adversary: a rule cannot be born by mistake, and permanent rules require
   the owner signature. This version is local-only and ships no network transport,
   remote endpoint, pairing flow, or push command.
-- **Per-client capture.** Each client has one capture sink: `sink=local`
-  writes to the space `obs.db` as the stock hook does, and
-  `sink=commons` writes only to `capture/<client>/obs.db` under the
-  Commons root. This version ships no command that copies capture rows
-  into a space. Capture is pruned on session start with the stock
-  retention, 30 days and a 3 GB stored-payload cap, oldest first, and
-  pruning does not check whether a row was ever copied anywhere. A
-  failed capture hook never blocks the agent: it writes the reason to
-  stderr and to `capture/hook-failures.log`, and the failed payload is
-  not stored. The Commons search perf test is measured and reported in
-  its own non-blocking CI job and is not part of the blocking CI or
-  release gates, because shared runner speed varies too much to gate a
-  release on a latency number. No search latency is promised.
+- **Capture hook.** `conscio-commons capture <event>` records tool calls and
+  compaction events into the space's `obs.db`, in the same store and record
+  shape as the stock hook. A failed capture never blocks the agent: it writes
+  the reason to stderr and to `capture/hook-failures.log`, and the failed
+  payload is not stored. No search latency is promised.
 
 ### Fixed
 - **Wake hook on Windows.** `conscio_wake.py` imported `fcntl` at module top,

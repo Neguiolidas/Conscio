@@ -44,10 +44,10 @@ command:
 - `--enable-relay --relay-peer <id>` (repeatable) — enable cross-host relay.
 - `--enable-skills` — enable the MCP Skills extension (SEP-2640): serve the
   plugin's `conscio` and `conscio-relay` skills as `skill://` resources (see
-  [Skills](#skills-sep-2640-opt-in---enable-skills)).
+  [Skills](#skills-sep-2640-opt-in-enable-skills)).
 - `--skills-root <dir>` — directory of user skills; unions with the bundled
   skills, a user skill wins a name collision (see
-  [Skills](#skills-sep-2640-opt-in---enable-skills)). Only takes effect with
+  [Skills](#skills-sep-2640-opt-in-enable-skills)). Only takes effect with
   `--enable-skills` (or the persisted `skills` capability); it never implies
   `--enable-skills`.
 - `--liaison-db <path>` — mailbox path (default `$HERMES_HOME/liaison.db`).

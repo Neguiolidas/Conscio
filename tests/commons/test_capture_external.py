@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import HERE, PYEXE, env_py, mk, run_cli, sync
+from conftest import HERE, PYEXE, env_py, mk, sync
 
 from conscio_commons import capture as CAP
 from conscio_commons import fsafe
@@ -13,8 +13,7 @@ from conscio_commons import writer as W
 
 PKG = HERE / "conscio_commons"
 WRITE_CALLS = {"rename", "replace", "write", "unlink", "mkdir", "makedirs", "rmtree", "write_bytes",
-               "write_text", "connect", "open", "symlink", "chmod", "_insert_observation", "put_observation",
-               "on_tool", "save"}
+               "write_text", "connect", "open", "symlink", "chmod", "_insert_observation", "put_observation", "save"}
 
 # Every function that may write anything, and where. Only fsafe._write_atomic writes into wiki/ (guard; the
 # runtime check inside _write_atomic is the proof). capture/ is per-client SQLite outside the lock (R3).
@@ -32,8 +31,7 @@ ALLOWED = {
     "writer.read_ledger": "opens read-only",
     "index.Index.__init__": "index/ (derived)",
     "config.save": "commons.yaml",
-    "capture._plain_dir": "capture/<client>/ folder",
-    "capture.on_tool": "capture/<client>/obs.db or <space>/obs.db (the client's single sink)",
+    "capture.record": "creates the space folder; the deepminer handler writes <space>/obs.db (outside the writer lock)",
     "capture._rows": "opens capture db",
     "capture._log_failure": "capture/hook-failures.log on failure",
     "api.Commons._submit": "queue/",
@@ -42,8 +40,6 @@ ALLOWED = {
     "cli.main": "commons.yaml via config.save; key storage dir",
     "space_import.import_space": "opens the space read-only",
     # false positives of a name-based AST scan, reviewed:
-    "capture.sink_dir": "creates the client's sink folder",
-    "capture.on_event": "deepminer handler -> the client's single sink",
     "cli._out": "sys.stdout.write",
     "mcp.main": "sys.stdout.write",
     "mcp.Server.call": "delegates to Commons.write (queue)",
@@ -130,71 +126,67 @@ def count(db):
         c.close()
 
 
-def test_capture_single_sink(root, tmp_path):
-    space = tmp_path / "space"
-    r = run_cli(root, "client-set", "--client", "beta-a", "--sink", "commons")
-    assert r.returncode == 0, r.stdout
-    pay = {"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": "a\nb"},
-           "session_id": "s1", "cwd": str(tmp_path)}
-    p = _hook(root, "beta-a", space, pay)
-    assert p.returncode == 0 and p.stderr == "", p.stderr
-    p = _hook(root, "beta-a", space, dict(pay, tool_name="Read"), "post-tool-use-failure")
-    assert p.returncode == 0 and p.stderr == "", p.stderr
-    cap = root / "capture" / "beta-a" / "obs.db"
-    assert count(cap) == 2 and count(space / "obs.db") == 0                        # 1 tool call = 1 record, 0 local
-    rows = CAP.dump(cap)
-    assert rows[1][0] == "Read!failed"
+PAY = {"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": "a\nb"},
+       "session_id": "s1", "cwd": "/"}
 
 
-def test_capture_compaction_goes_to_the_same_sink(root, tmp_path):
-    """Compaction records must follow the sink, with the tool calls."""
+def test_capture_writes_to_the_space(root, tmp_path):
     space = tmp_path / "space"
-    run_cli(root, "client-set", "--client", "cc", "--sink", "commons")
+    p = _hook(root, "beta-a", space, PAY)
+    assert p.returncode == 0 and p.stderr == "", p.stderr
+    p = _hook(root, "beta-a", space, dict(PAY, tool_name="Read"), "post-tool-use-failure")
+    assert p.returncode == 0 and p.stderr == "", p.stderr
+    assert count(space / "obs.db") == 2                                  # 1 tool call = 1 record
+    assert CAP.dump(space / "obs.db")[1][0] == "Read!failed"
+    assert not (root / "capture" / "beta-a").exists()
+
+
+def test_compaction_records_go_to_the_space(root, tmp_path):
+    space = tmp_path / "space"
     _hook(root, "cc", space, {"tool_name": "Bash", "session_id": "s9"})
     p = _hook(root, "cc", space, {"session_id": "s9"}, "pre-compact")
     assert p.returncode == 0 and p.stderr == "" and p.stdout.strip()              # the summariser steer still goes out
     p = _hook(root, "cc", space, {"session_id": "s9", "compact_summary": "resumo da sessão"}, "post-compact")
     assert p.returncode == 0 and p.stderr == ""
-    cap = root / "capture" / "cc" / "obs.db"
-    tools = [r[0] for r in CAP.dump(cap)]
-    assert tools == ["Bash", "compact-boundary", "compact-summary"] and count(space / "obs.db") == 0
+    tools = [r[0] for r in CAP.dump(space / "obs.db")]
+    assert tools == ["Bash", "compact-boundary", "compact-summary"]
 
 
-def test_capture_local_sink_unchanged(root, tmp_path):
+def test_leftover_sink_key_is_ignored(root, tmp_path):
+    """A commons.yaml written before `sink` was removed still loads; its capture lands in the space."""
+    from conscio_commons import config as C
+    cfg = C.load(root)
+    cfg.clients["beta-a"] = {"sink": "commons"}
+    C.save(root, cfg)
+    assert C.load(root).clients == {"beta-a": {"sink": "commons"}}
     space = tmp_path / "space"
-    run_cli(root, "client-set", "--client", "codex", "--sink", "local")
-    p = _hook(root, "codex", space, {"tool_name": "Bash", "tool_input": "x", "session_id": "s"})
-    assert p.returncode == 0 and p.stderr == ""
-    assert count(space / "obs.db") == 1 and not (root / "capture" / "codex").exists()
+    p = _hook(root, "beta-a", space, PAY)
+    assert p.returncode == 0 and p.stderr == "", p.stderr
+    assert count(space / "obs.db") == 1 and not (root / "capture" / "beta-a").exists()
 
 
 def test_capture_outside_writer_lock(root, tmp_path):
     """R3: capture never waits for the writer lock."""
-    run_cli(root, "client-set", "--client", "c1", "--sink", "commons")
+    space = tmp_path / "s"
     lk = W.WriterLock(root)
     assert lk.try_acquire()
     try:
-        p = _hook(root, "c1", tmp_path / "s", {"tool_name": "Bash", "session_id": "s"})
+        p = _hook(root, "c1", space, {"tool_name": "Bash", "session_id": "s"})
         assert p.returncode == 0 and p.stderr == ""
     finally:
         lk.release()
-    assert count(root / "capture" / "c1" / "obs.db") == 1
+    assert count(space / "obs.db") == 1
 
 
-def test_capture_symlinked_client_dir(root, tmp_path):
-    run_cli(root, "client-set", "--client", "c2", "--sink", "commons")
-    (tmp_path / "alvo").mkdir()
-    (root / "capture" / "c2").symlink_to(tmp_path / "alvo")
-    p = _hook(root, "c2", tmp_path / "s", {"tool_name": "Bash", "session_id": "s"})
-    assert "symlink" in p.stderr and not (tmp_path / "alvo" / "obs.db").exists()
-
-
-def test_hooks_example_replaces_deepminer():
+def test_hooks_example_matches_the_code():
     h = json.loads((HERE / "docs" / "commons-hooks.example.json").read_text())
     for ev in ("PostToolUse", "PostToolUseFailure", "PreCompact", "PostCompact"):
         cmds = [x["command"] for m in h["hooks"][ev] for x in m["hooks"]]
         assert not any("conscio_deepminer" in c for c in cmds)
-        assert sum("conscio_commons capture" in c for c in cmds) == 1
+        commons = [c for c in cmds if "conscio_commons capture" in c]
+        assert len(commons) == 1
+        assert commons[0].split("conscio_commons capture ")[1].split()[0] in CAP.EVENTS
+        assert all(flag in commons[0] for flag in ("--root", "--client", "--space"))
 
 
 # ── T-EXTERNAL ─────────────────────────────────────────────────────────────

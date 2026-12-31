@@ -1,40 +1,18 @@
-"""v4.13.0 review fixes that ship in this version: fullmatch validation,
-Linux-only refusal, capture pruning, hook failure record, and the search
-perf test outside the blocking gates. Capture sync into a space is not
-part of this version."""
+"""v4.13.0 review fixes that ship in this version: fullmatch validation, the
+Linux-only refusal, the hook failure record, and the search perf test kept
+out of the blocking gates."""
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from conscio import obsstore
 from conscio_commons import capture as CAP
 from conscio_commons import page as P
 from conscio_commons.errors import CommonsError
 
 HERE = Path(__file__).resolve().parents[2]
-
-
-def _seed(db: Path, tool: str, n: int = 3) -> None:
-    db.parent.mkdir(parents=True, exist_ok=True)
-    if db.parent.parent.name == "capture":
-        from conscio_commons import config as C
-        root = db.parents[2]
-        if (root / "commons.yaml").exists():
-            cfg = C.load(root)
-            cfg.clients[db.parent.name] = {"sink": "commons"}
-            C.save(root, cfg)
-    conn = obsstore.connect(db)
-    try:
-        for i in range(n):
-            obsstore._insert_observation(
-                conn, tool=tool, input_text=f"in{i}", output_text=f"out{i}",
-                project="p", agent="a", session_id="s", ts="2026-12-30T00:00:00Z",
-                truncated=False)
-        conn.commit()
-    finally:
-        conn.close()
+WORKFLOWS = HERE / ".github" / "workflows"
 
 
 def test_trailing_newline_rejected_everywhere():
@@ -80,6 +58,24 @@ def test_cli_import_does_not_load_fsafe_and_refuses_non_linux():
     assert "Linux" in r.stdout
 
 
+def test_python_m_route_refuses_non_linux():
+    """`python -m conscio_commons` runs __main__.py, which must refuse before it
+    imports cli. The stub cli prints CLI-RAN if __main__ lets the run through."""
+    code = (
+        "import runpy, sys, types\n"
+        "sys.platform = 'win32'\n"
+        "stub = types.ModuleType('conscio_commons.cli')\n"
+        "stub.main = lambda argv=None: print('CLI-RAN') or 0\n"
+        "sys.modules['conscio_commons.cli'] = stub\n"
+        "sys.argv = ['conscio_commons', 'status']\n"
+        "runpy.run_module('conscio_commons', run_name='__main__', alter_sys=True)\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, cwd=str(HERE))
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "Linux" in r.stdout and "CLI-RAN" not in r.stdout
+
+
 def test_hook_failure_leaves_durable_record(root, tmp_path, monkeypatch):
     import io
     monkeypatch.setattr(sys, "stdin", io.StringIO("not json"))
@@ -90,27 +86,24 @@ def test_hook_failure_leaves_durable_record(root, tmp_path, monkeypatch):
     assert not (root / "capture" / "failed").exists()  # no failure spool
 
 
-def test_capture_pruned_on_session_start(root, tmp_path):
-    from conscio_commons import config as C
-    cfg = C.load(root); cfg.clients["beta-a"] = {"sink": "commons"}; C.save(root, cfg)
-    cap = root / "capture" / "beta-a" / "obs.db"
-    _seed(cap, "Read")
-    import sqlite3
-    c = sqlite3.connect(cap)
-    c.execute("UPDATE observations SET ts = '2020-01-01T00:00:00' WHERE id = 1")
-    c.commit(); c.close()
-    CAP.on_event(root, "beta-a", "session-start", {"session_id": "s2"})
-    assert len(CAP.dump(cap)) == 2
+_PERF_SKIP = 'case "$f" in tests/commons/test_perf.py) continue ;; esac'
 
 
-def test_perf_test_outside_blocking_gates():
-    """The search perf test must not block CI or release; the other
-    Commons tests stay in both gates. It is measured and reported only,
-    because shared runner speed varies too much to gate a release on a
-    latency number."""
-    for name in ("ci.yml", "release.yml"):
-        text = (HERE / ".github" / "workflows" / name).read_text()
-        assert "tests/commons/test_*.py" in text, name
-        assert "test_perf.py" in text and "continue" in text, name
-    ci = (HERE / ".github" / "workflows" / "ci.yml").read_text()
-    assert "continue-on-error: true" in ci  # perf runs, never blocks
+def _blocking_loop(workflow: str) -> str:
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    start = text.index("for f in tests/test_*.py tests/commons/test_*.py; do")
+    return text[start:text.index("done", start)]
+
+
+@pytest.mark.parametrize("workflow", ["ci.yml", "release.yml"])
+def test_blocking_loop_skips_only_the_perf_test(workflow):
+    """The search perf test stays out of the blocking gates; no other file is skipped."""
+    loop = _blocking_loop(workflow)
+    assert _PERF_SKIP in loop, workflow
+    assert loop.count("continue") == 1, workflow
+
+
+def test_commons_perf_job_is_non_blocking():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    assert "continue-on-error: true" in ci
+    assert "python -m pytest tests/commons/test_perf.py" in ci

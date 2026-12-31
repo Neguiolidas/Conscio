@@ -32,9 +32,6 @@ class Config:
     clients: dict[str, dict] = field(default_factory=dict)
     sha256: str = ""
 
-    def sink(self, client: str) -> str:
-        return (self.clients.get(client) or {}).get("sink", "local")
-
 
 def path(root: Path) -> Path:
     return Path(root) / "commons.yaml"
@@ -75,7 +72,7 @@ def load(root: Path, *, strict: bool = True) -> Config:
             raise CommonsError("config_insecure", f"bad repo name {k!r}")
     clients = {}
     for k, v in (d.get("clients") or {}).items():
-        if not _NAME.fullmatch(str(k)) or (v or {}).get("sink", "local") not in ("local", "commons"):
+        if not _NAME.fullmatch(str(k)):
             raise CommonsError("config_insecure", f"bad client {k!r}")
         clients[str(k)] = dict(v or {})
     host_id = str(d.get("host_id") or "")

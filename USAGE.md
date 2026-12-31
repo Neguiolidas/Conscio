@@ -46,7 +46,7 @@ This installs 9 console scripts:
 - `conscio-bench` — inference backend benchmark
 - `conscio-reactor` — relay reactor (background delivery watcher)
 - `conscio-relay-bridge` — relay network bridge
-- `conscio-commons` — local shared-memory CLI and local MCP server (v4.13.0, prepared)
+- `conscio-commons` — local shared-memory CLI and local MCP server (v4.13.0)
 
 ## Quickstart — Python API
 

@@ -74,7 +74,6 @@ def main(argv=None) -> int:
     ow.add_argument("--key-storage", required=True)
     cl = sub.add_parser("client-set")
     cl.add_argument("--client", required=True)
-    cl.add_argument("--sink", choices=["local", "commons"], required=True)
     rp = sub.add_parser("repo-add")
     rp.add_argument("--name", required=True)
     rp.add_argument("--path", required=True)
@@ -92,7 +91,7 @@ def main(argv=None) -> int:
                 if k not in cfg.owners:
                     cfg.owners.append(k)
             elif a.cmd == "client-set":
-                cfg.clients[a.client] = {"sink": a.sink}
+                cfg.clients[a.client] = {}
             else:
                 cfg.repos[a.name] = str(Path(a.path).resolve())
             C.save(Path(a.root), cfg)

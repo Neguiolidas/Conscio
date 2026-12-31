@@ -1,9 +1,9 @@
 # Conscio Commons (local)
 
-Conscio Commons is the local shared-memory package prepared for v4.13.0,
-not yet released. It stores pages as markdown with frontmatter, derives
-an FTS5/BM25 index that can be rebuilt from those pages, and serializes
-writes through one writer with a queue, lock, and idempotency checks.
+Conscio Commons is the local shared-memory package shipped in v4.13.0. It
+stores pages as markdown with frontmatter, derives an FTS5/BM25 index that
+can be rebuilt from those pages, and serializes writes through one writer
+with a queue, lock, and idempotency checks.
 
 ## Surfaces
 
@@ -24,34 +24,71 @@ be born by mistake, and permanent rules require the owner signature.
 `init`, `write`, `sign`, `read`, `search`, `status`, `brief`, `sync`,
 `reindex`, `import-space`, `owner-add`, `client-set`, `repo-add`, plus
 `capture <event>` (the capture hook) and `mcp` (the local MCP server).
-Here `sync` reconciles the page index with the markdown pages. It does
-not move capture rows.
+`sync` reconciles the page index with the markdown pages. `client-set`
+records a client name in `commons.yaml`; capture does not read it.
 
-## Capture and retention
+## Capture
 
-Each client has one capture sink. With `sink=local`, capture rows go to
-the space `obs.db`, as with the stock hook. With `sink=commons`, they go
-only to `capture/<client>/obs.db` under the Commons root, and the space
-receives nothing. This version ships no command that copies capture rows
-into a space, so a client on `sink=commons` is collecting capture that
-only the capture database holds.
+`capture <event>` appends tool calls and compaction events to
+`<space>/obs.db`, the same store and record shape as the stock hook. It
+reads nothing from `commons.yaml`.
 
-Capture is pruned on session start with the stock retention: rows older
-than 30 days are dropped, and stored payload is capped at 3 GB, oldest
-first. That pruning applies to `capture/<client>/obs.db` exactly as it
-does to a local space, and it does not check whether a row was ever
-copied anywhere. Plan disk for the capture database itself: it grows
-between prunes, and rows past the retention window are gone. A failed
-capture hook never blocks the agent: it writes the reason to stderr and
-to `capture/hook-failures.log`, and the failed payload is not stored.
+A failed capture never blocks the agent. The hook prints the reason to
+stderr, appends one line to `capture/hook-failures.log` under the Commons
+root (`<client> <event>: <error>`), and exits 0. The failed payload is not
+stored.
+
+## Hook wiring
+
+`docs/commons-hooks.example.json` shows the wiring for the four events
+`PostToolUse`, `PostToolUseFailure`, `PreCompact` and `PostCompact`. Use
+it in place of the stock deepminer entries for those events: running both
+records each tool call twice.
+
+- `python3` must have `conscio` installed. The hook runs
+  `python3 -m conscio_commons`, which imports `conscio.obsstore`.
+- `CONSCIO_COMMONS_ROOT`: the Commons root, passed as `--root`. The failure
+  log is written there.
+- `CONSCIO_COMMONS_CLIENT`: a label for this client, passed as `--client`
+  and written into the failure log.
+- `CLAUDE_PLUGIN_DATA`: the space directory, passed as
+  `--space "${CLAUDE_PLUGIN_DATA}/space"`. Capture rows go to
+  `<space>/obs.db`.
+
+Set the first two yourself. An unset variable expands to an empty string,
+so the hook would write its failure log into the current directory. The
+example takes `CLAUDE_PLUGIN_DATA` from the plugin environment, as the
+other plugin hooks do.
+
+Runtime capture errors (bad JSON on stdin, a failed write) exit 0 and are
+recorded as above. A nonzero exit means the command did not run: a wrong
+command line (argparse, exit 2), a `conscio` install that cannot be
+imported, or a non-Linux platform (exit 1). Usage errors and import errors
+print to stderr; the platform refusal prints a JSON envelope to stdout.
+
+## Provenance: the `relay` label
+
+`relay` is a label that records where content came from. It is not a
+transport: 4.13 has no relay transport, and nothing in this version sends,
+receives or delivers relay messages. Three places accept the value:
+
+- `origem: relay` in a page's frontmatter. `page.py` accepts it as a
+  declared origin, and the writer stores it as the page's `carimbo.origem`.
+- `via: relay` in the writer (`writer.py`, `_put`). The CLI stamps
+  `via=cli` and the MCP server stamps `via=mcp`. Only Python code can set
+  `relay`: `Commons(..., via="relay")`, or the `_via` argument of
+  `Commons.write`.
+- An evidence reference `relay:<id>`, where `<id>` matches
+  `[A-Za-z0-9._:-]{1,120}` (`page.ref_kind`).
 
 ## Search performance
 
-Search runs over the derived index. This version makes no latency
-promise for search: the Commons search perf test is measured and
-reported in its own non-blocking CI job, because shared runner speed
-varies too much to gate a release on a latency number, and it is not
-part of the blocking CI or release gates.
+Search runs FTS5 `MATCH` queries and orders every match by BM25 before it
+applies the result limit. Its time therefore grows with the number of
+matching pages, and with thousands of pages search gets slower. This
+version promises no latency number. `tests/commons/test_perf.py` measures
+search in the `commons-perf` CI job, which is non-blocking and is not part
+of the blocking CI or release gates.
 
 ## Author
 
